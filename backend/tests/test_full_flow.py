@@ -118,6 +118,30 @@ async def test_auth_admin_login_success(http, db):
     assert data["full_name"] == "Тест Админ"
 
 
+async def test_auth_login_is_case_insensitive_for_legacy_mixed_case(http, db):
+    """Аккаунт, сохранённый как «Admin», входит и как «admin», и как «ADMIN»
+    (раньше вход приводил ввод к нижнему регистру и не находил такой логин)."""
+    from app.core.security import hash_password
+    from app.models.user import AdminUser
+    db.add(AdminUser(id=uuid4(), login="MixedCase", full_name="Админ",
+                     password_hash=hash_password("SecurePass1!"), is_active=True))
+    await db.commit()
+    for typed in ("MixedCase", "mixedcase", " MIXEDCASE "):
+        resp = await http.post("/api/v1/auth/login", json={"login": typed, "password": "SecurePass1!"})
+        assert resp.status_code == 200, (typed, resp.text)
+
+
+async def test_admin_created_with_capitals_can_log_in(http, db):
+    from tests.conftest import make_admin
+    _, token = await make_admin(db, is_superadmin=True)
+    await db.commit()
+    resp = await http.post("/api/v1/admin/admin-users", headers={"Authorization": f"Bearer {token}"},
+                           json={"full_name": "Новый Админ", "login": "NewAdmin", "password": "SecurePass1!"})
+    assert resp.status_code in (200, 201), resp.text
+    resp = await http.post("/api/v1/auth/login", json={"login": "NewAdmin", "password": "SecurePass1!"})
+    assert resp.status_code == 200, resp.text
+
+
 async def test_auth_admin_login_wrong_password(http, db):
     """Wrong password → 401."""
     from app.core.security import hash_password

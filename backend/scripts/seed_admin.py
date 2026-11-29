@@ -15,15 +15,16 @@ import os
 # allow running from backend/ or root
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from sqlalchemy import select
+from sqlalchemy import select, func
 from app.core.database import AsyncSessionLocal
-from app.core.security import hash_password
+from app.core.security import hash_password, normalize_login
 from app.models.user import AdminUser
 
 
 async def main():
-    print("=== Создание администратора Оzen-Prom LMS ===")
-    login = input("Логин администратора: ").strip()
+    print("=== Создание администратора ===")
+    # Логины регистронезависимы и хранятся в нижнем регистре.
+    login = normalize_login(input("Логин администратора: "))
     if not login:
         print("Логин не может быть пустым.")
         return
@@ -36,8 +37,8 @@ async def main():
     full_name = input("ФИО (опционально): ").strip() or "Суперадмин"
 
     async with AsyncSessionLocal() as db:
-        existing = await db.execute(select(AdminUser).where(AdminUser.login == login))
-        if existing.scalar_one_or_none():
+        existing = await db.execute(select(AdminUser.id).where(func.lower(AdminUser.login) == login))
+        if existing.first():
             print(f"Администратор с логином '{login}' уже существует.")
             return
 
@@ -50,7 +51,7 @@ async def main():
         db.add(admin)
         await db.commit()
         await db.refresh(admin)
-        print(f"\n✓ Администратор создан: login='{login}', id={admin.id}")
+        print(f"\n✓ Администратор создан. Логин для входа: {login}")
 
 
 if __name__ == "__main__":

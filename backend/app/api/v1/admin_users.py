@@ -6,11 +6,11 @@ from typing import Optional
 
 from fastapi import APIRouter, HTTPException, status
 from pydantic import BaseModel
-from sqlalchemy import select, update
+from sqlalchemy import select, update, func
 
 from app.api.deps import CurrentAdmin, CurrentSuperAdmin, DB
 from app.core.exceptions import ConflictError
-from app.core.security import hash_password
+from app.core.security import hash_password, normalize_login
 from app.models.user import AdminUser
 
 router = APIRouter()
@@ -82,11 +82,11 @@ async def create_admin_user(
 ):
     """Only superadmins can create admin accounts."""
     # Determine login
-    if data.login:
-        existing = await db.execute(select(AdminUser).where(AdminUser.login == data.login))
-        if existing.scalar_one_or_none():
+    if data.login and normalize_login(data.login):
+        login = normalize_login(data.login)
+        existing = await db.execute(select(AdminUser.id).where(func.lower(AdminUser.login) == login))
+        if existing.first():
             raise ConflictError("Логин уже занят")
-        login = data.login
     else:
         from app.utils.transliteration import transliterate_name_to_login
         base = transliterate_name_to_login(data.full_name) or "admin"

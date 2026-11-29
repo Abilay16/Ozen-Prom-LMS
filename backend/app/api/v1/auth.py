@@ -4,10 +4,12 @@ from typing import Optional
 from fastapi import APIRouter, HTTPException
 from fastapi.concurrency import run_in_threadpool
 from pydantic import BaseModel
-from sqlalchemy import select
+from sqlalchemy import select, func
 
 from app.api.deps import DB
-from app.core.security import verify_password, create_access_token, create_refresh_token, decode_token
+from app.core.security import (
+    verify_password, create_access_token, create_refresh_token, decode_token, normalize_login,
+)
 from app.core.exceptions import UnauthorizedError
 from app.models.user import User, AdminUser
 from app.core import rate_limit
@@ -47,8 +49,16 @@ async def login(body: LoginRequest, db: DB):
     async def password_ok(hashed: str) -> bool:
         return await run_in_threadpool(verify_password, body.password, hashed)
 
-    # Try admin first (case-insensitive login)
-    result = await db.execute(select(AdminUser).where(AdminUser.login == body.login.strip().lower()))
+    # Логин без учёта регистра. Сравниваем lower() с обеих сторон: раньше
+    # логины сохранялись как набраны («Admin»), а вход искал «admin» —
+    # и такой аккаунт не мог войти ни с каким паролем.
+    key = normalize_login(body.login)
+
+    # Try admin first
+    result = await db.execute(
+        select(AdminUser).where(func.lower(AdminUser.login) == key)
+        .order_by((AdminUser.login == key).desc()).limit(1)
+    )
     admin = result.scalar_one_or_none()
     if admin and admin.is_active and await password_ok(admin.password_hash):
         rate_limit.reset(body.login)
@@ -73,8 +83,11 @@ async def login(body: LoginRequest, db: DB):
             organization_id=org_id,
         )
 
-    # Try learner (case-insensitive login)
-    result = await db.execute(select(User).where(User.login == body.login.strip().lower()))
+    # Try learner
+    result = await db.execute(
+        select(User).where(func.lower(User.login) == key)
+        .order_by((User.login == key).desc()).limit(1)
+    )
     user = result.scalar_one_or_none()
     if user and user.is_active and await password_ok(user.password_hash):
         rate_limit.reset(body.login)

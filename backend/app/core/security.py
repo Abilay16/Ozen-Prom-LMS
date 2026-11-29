@@ -9,6 +9,11 @@ from app.core.config import settings
 _ROUNDS = 12
 
 
+def normalize_login(login: str) -> str:
+    """Логины регистронезависимы: храним и сравниваем в нижнем регистре."""
+    return (login or "").strip().lower()
+
+
 def hash_password(password: str) -> str:
     return bcrypt.hashpw(password.encode("utf-8"), bcrypt.gensalt(rounds=_ROUNDS)).decode("utf-8")
 

@@ -9,7 +9,7 @@ from sqlalchemy import select, func
 from app.api.pagination import paged
 from app.api.deps import CurrentSuperAdmin as CurrentAdmin, CurrentViewerAdmin, org_scope_id, DB
 from app.models.user import User
-from app.core.security import hash_password
+from app.core.security import hash_password, normalize_login
 from app.core.exceptions import NotFoundError, ConflictError
 from app.core.config import settings
 from app.services.users.factory import UserFactoryService
@@ -83,9 +83,11 @@ async def create_user(data: CreateUserRequest, db: DB, admin: CurrentAdmin):
             org_id = new_org.id
 
     # If custom login provided, check uniqueness
+    if data.login is not None:
+        data.login = normalize_login(data.login) or None
     if data.login:
-        existing = await db.execute(select(User).where(User.login == data.login))
-        if existing.scalar_one_or_none():
+        existing = await db.execute(select(User.id).where(func.lower(User.login) == data.login))
+        if existing.first():
             raise ConflictError("Логин уже занят")
 
     factory = UserFactoryService(db)
