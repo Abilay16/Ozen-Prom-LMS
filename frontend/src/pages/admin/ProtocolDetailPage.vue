@@ -29,7 +29,7 @@
               <label class="block text-xs text-gray-500 mb-1">Тип проверки знаний *</label>
               <select v-model="form.training_type_id" @change="applyTrainingTypeDefaults" :disabled="!isDraft" class="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm disabled:bg-gray-50 disabled:text-gray-500">
                 <option value="">— выберите —</option>
-                <option v-for="tt in trainingTypes" :key="tt.id" :value="tt.id">{{ tt.name_short }} — {{ tt.name_ru }}</option>
+                <option v-for="tt in selectableTrainingTypes" :key="tt.id" :value="tt.id">{{ tt.name_short }} — {{ tt.name_ru }}</option>
               </select>
             </div>
             <div>
@@ -370,6 +370,10 @@ const isNew = computed(() => route.params.id === 'new')
 const isDraft = computed(() => !protocol.value || protocol.value.status === 'draft')
 const protocol = ref(null)
 const trainingTypes = ref([])
+// Для нового протокола — только действующие виды обучения; уже выбранный
+// (в старом протоколе) остаётся в списке, даже если его потом отключили.
+const selectableTrainingTypes = computed(() =>
+  trainingTypes.value.filter(t => t.is_active !== false || t.id === form.value.training_type_id))
 const batches = ref([])
 const commissionCandidates = ref([])
 const pageReady = ref(false)
