@@ -31,6 +31,9 @@ api_router.include_router(certificates.router, prefix="/admin/certificates", tag
 api_router.include_router(admin_users.router, prefix="/admin/admin-users", tags=["Admin — Commission Users"])
 api_router.include_router(certificates.public_router, prefix="", tags=["Public"])
 
+from app.api.v1 import renewals  # noqa: E402
+api_router.include_router(renewals.router, prefix="/admin/renewals", tags=["Admin — Renewals"])
+
 # Learner routes
 from app.api.v1 import learner
 api_router.include_router(learner.router, prefix="/learner", tags=["Learner"])

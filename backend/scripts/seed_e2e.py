@@ -42,6 +42,7 @@ from app.models.user import AdminUser, User  # noqa: E402
 
 CERT_ID = uuid.UUID("00000000-0000-4000-8000-00000000e2e1")
 ITR_CERT_ID = uuid.UUID("00000000-0000-4000-8000-00000000e2e2")
+EXPIRING_CERT_ID = uuid.UUID("00000000-0000-4000-8000-00000000e2e3")
 
 
 async def one(db, stmt):
@@ -100,7 +101,7 @@ async def main():
                     is_org_viewer=True, organization_id=org_main.id)
 
         user = await learner(db, "e2e_learner", "E2e-Learn-123", "Тестов Тест Тестович", org_main.id)
-        await learner(db, "e2e_other", "E2e-Other-123", "Чужой Сотрудник Иванович", org_other.id)
+        other = await learner(db, "e2e_other", "E2e-Other-123", "Чужой Сотрудник Иванович", org_other.id)
 
         disc = await one(db, select(Discipline).where(Discipline.code == "e2e"))
         if not disc:
@@ -184,6 +185,23 @@ async def main():
                 valid_until=today + timedelta(days=3 * 365),
                 is_renewal=False,
             ))
+
+        # «Продление»: ПТМ у чужого сотрудника истекает через 20 дней (срок
+        # пересчитывается при каждом прогоне), направлений на обучение нет.
+        ptm = await one(db, select(TrainingType).where(TrainingType.code == "ptm"))
+        await db.execute(delete(UserCourseAssignment).where(UserCourseAssignment.user_id == other.id))
+        expiring = await one(db, select(Certificate).where(Certificate.id == EXPIRING_CERT_ID))
+        today = date.today()
+        if not expiring:
+            expiring = Certificate(
+                id=EXPIRING_CERT_ID, certificate_number="E2E-PTM-OLD-1", user_id=other.id,
+                training_type_id=ptm.id if ptm else None, full_name=other.full_name,
+                organization_name=org_other.name, is_renewal=False,
+                issued_date=today, valid_until=today,
+            )
+            db.add(expiring)
+        expiring.issued_date = today - timedelta(days=345)
+        expiring.valid_until = today + timedelta(days=20)
 
         await db.commit()
     print("seed_e2e: ok")

@@ -435,6 +435,63 @@ async def add_user_manually(batch_id: UUID, body: ManualUserAdd, db: DB, admin: 
     }
 
 
+class AddExistingUsers(BaseModel):
+    user_ids: list[UUID]
+
+
+@router.post("/{batch_id}/add-users")
+async def add_existing_users(batch_id: UUID, body: AddExistingUsers, db: DB, admin: CurrentSuperAdmin):
+    """Добавить в поток уже существующих сотрудников (из списка «Продление»):
+    каждому назначаются курсы дисциплин потока по его должности."""
+    from app.models.user import User
+    from app.models.assignment import UserCourseAssignment, AssignmentStatus
+    from app.services.positions.normalizer import normalize_position, find_course_for_position
+
+    batch = (await db.execute(select(TrainingBatch).where(TrainingBatch.id == batch_id))).scalar_one_or_none()
+    if not batch:
+        raise NotFoundError("Поток не найден")
+    disciplines = (await db.execute(
+        select(Discipline).where(Discipline.id.in_(batch.discipline_ids or []))
+    )).scalars().all() if batch.discipline_ids else []
+    if not disciplines:
+        raise HTTPException(status_code=422, detail="У потока не выбраны виды обучения")
+
+    users = (await db.execute(select(User).where(User.id.in_(body.user_ids)))).scalars().all()
+    in_batch = {}
+    for uid, did in (await db.execute(
+        select(UserCourseAssignment.user_id, UserCourseAssignment.discipline_id)
+        .where(UserCourseAssignment.batch_id == batch_id)
+    )).all():
+        in_batch.setdefault(uid, set()).add(did)
+
+    added, already, no_course = 0, 0, []
+    for user in users:
+        have = in_batch.get(user.id, set())
+        todo = [d for d in disciplines if d.id not in have]
+        if not todo:
+            already += 1
+            continue
+        if not user.is_active:
+            user.is_active = True
+        norm = normalize_position(user.position_raw or "")
+        got = 0
+        for disc in todo:
+            course = await find_course_for_position(db, disc.id, norm)
+            if course:
+                db.add(UserCourseAssignment(
+                    user_id=user.id, course_id=course.id, discipline_id=disc.id,
+                    batch_id=batch.id, status=AssignmentStatus.assigned,
+                ))
+                got += 1
+        if got:
+            added += 1
+        else:
+            no_course.append(user.full_name)
+    await db.flush()
+    return {"added": added, "already": already, "no_course": no_course,
+            "not_found": len(body.user_ids) - len(users)}
+
+
 @router.post("/{batch_id}/users/{user_id}/rematch-courses", status_code=200)
 async def rematch_user_courses(batch_id: UUID, user_id: UUID, db: DB, admin: CurrentSuperAdmin):
     """Re-run course matching for one batch member against the batch's current

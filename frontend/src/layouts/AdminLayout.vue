@@ -91,7 +91,7 @@
 import { ref, computed, watch } from 'vue'
 import { RouterView, RouterLink, useRouter, useRoute } from 'vue-router'
 import {
-  Award, BookOpen, ClipboardList, Download, FolderOpen, LayoutDashboard, LogOut, Menu,
+  Award, BookOpen, CalendarClock, ClipboardList, Download, FolderOpen, LayoutDashboard, LogOut, Menu,
   Stethoscope, Tags, TrendingUp, UserCheck, Users, X,
 } from 'lucide-vue-next'
 import { useRole } from '@/composables/useRole'
@@ -108,6 +108,7 @@ const { isCommission, isOrgViewer } = useRole()
 const menu = computed(() => {
   const protocols = { to: '/admin/protocols', label: 'Протоколы', icon: ClipboardList }
   const certificates = { to: '/admin/certificates', label: 'Удостоверения', icon: Award }
+  const renewals = { to: '/admin/renewals', label: 'Продление', icon: CalendarClock }
   if (isOrgViewer) {
     return [
       [
@@ -115,6 +116,7 @@ const menu = computed(() => {
         { to: '/admin/batches', label: 'Потоки обучения', icon: FolderOpen },
         { to: '/admin/users', label: 'Сотрудники', icon: Users },
         { to: '/admin/progress', label: 'Прогресс', icon: TrendingUp },
+        renewals,
       ],
       [protocols, certificates],
     ]
@@ -125,6 +127,7 @@ const menu = computed(() => {
     [
       { to: '/admin/dashboard', label: 'Дашборд', icon: LayoutDashboard },
       { to: '/admin/batches', label: 'Потоки обучения', icon: FolderOpen },
+      renewals,
       { to: '/admin/users', label: 'Пользователи', icon: Users },
     ],
     [

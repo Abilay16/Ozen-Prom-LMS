@@ -5,7 +5,7 @@ const ADMIN_PAGES = [
   '/admin/dashboard', '/admin/batches', '/admin/users', '/admin/organizations',
   '/admin/disciplines', '/admin/courses', '/admin/positions', '/admin/rules',
   '/admin/progress', '/admin/exports', '/admin/med-exams', '/admin/protocols',
-  '/admin/protocols/new', '/admin/commission', '/admin/certificates',
+  '/admin/protocols/new', '/admin/commission', '/admin/certificates', '/admin/renewals',
 ]
 
 test('суперадмин: все страницы админки открываются без JS-ошибок и 5xx', async ({ page }) => {
@@ -120,6 +120,28 @@ test('поток: номер и название собираются сами',
   guard.check()
 })
 
+test('продление: истекающее удостоверение → новый поток одной кнопкой', async ({ page }) => {
+  const guard = watchErrors(page)
+  await login(page, 'admin')
+  await page.goto('/admin/renewals')
+  const row = page.getByRole('row', { name: /Чужой Сотрудник Иванович/ })
+  await expect(row).toContainText('через 20 дн.')
+  await row.getByRole('checkbox').check()
+  await page.getByRole('button', { name: 'Направить на обучение…' }).click()
+  const dialog = page.getByRole('dialog')
+  await dialog.locator('label').filter({ hasText: 'E2E дисциплина' }).locator('input').check()
+  await dialog.getByRole('button', { name: /Направить \(1\)/ }).click()
+  await expect(page).toHaveURL(/\/admin\/batches\/[0-9a-f-]+$/)
+  await expect(page.getByText('Направлено: 1')).toBeVisible()
+
+  // В списке продления он теперь «направлен» и по умолчанию скрыт.
+  await page.goto('/admin/renewals')
+  await expect(page.getByRole('row', { name: /Чужой Сотрудник Иванович/ })).toHaveCount(0)
+  await page.getByLabel('Скрыть уже направленных').uncheck()
+  await expect(page.getByRole('row', { name: /Чужой Сотрудник Иванович/ })).toContainText(/направлен · П-\d{4}/)
+  guard.check()
+})
+
 test('член комиссии попадает на протоколы, без пунктов администрирования', async ({ page }) => {
   const guard = watchErrors(page)
   await login(page, 'chair')
@@ -134,7 +156,7 @@ test('член комиссии попадает на протоколы, без
 test('просмотр по организации: все разделы открываются, кнопок изменения нет', async ({ page }) => {
   const guard = watchErrors(page)
   await login(page, 'viewer')
-  for (const path of ['/admin/dashboard', '/admin/batches', '/admin/users', '/admin/progress', '/admin/protocols', '/admin/certificates']) {
+  for (const path of ['/admin/dashboard', '/admin/batches', '/admin/users', '/admin/progress', '/admin/protocols', '/admin/certificates', '/admin/renewals']) {
     await page.goto(path)
     await expect(page.locator('main h1').first(), `заголовок на ${path}`).toBeVisible()
     await page.waitForLoadState('networkidle')

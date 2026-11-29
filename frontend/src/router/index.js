@@ -59,6 +59,7 @@ const router = createRouter({
         { path: 'disciplines', name: 'admin-disciplines', component: () => import('@/pages/admin/DisciplinesPage.vue') },
         { path: 'positions', name: 'admin-positions', component: () => import('@/pages/admin/PositionsPage.vue') },
         { path: 'progress', name: 'admin-progress', component: () => import('@/pages/admin/ProgressPage.vue') },
+        { path: 'renewals', name: 'admin-renewals', component: () => import('@/pages/admin/RenewalsPage.vue') },
         { path: 'exports', name: 'admin-exports', component: () => import('@/pages/admin/ExportsPage.vue') },
         { path: 'protocols', name: 'admin-protocols', component: () => import('@/pages/admin/ProtocolsPage.vue') },
         { path: 'protocols/:id', name: 'admin-protocol-detail', component: () => import('@/pages/admin/ProtocolDetailPage.vue') },
@@ -114,7 +115,7 @@ const COMMISSION_ALLOWED = ['/admin/protocols', '/admin/commission', '/admin/cer
 // under /admin (disciplines, courses, exports, admin-users, settings...)
 // isn't relevant to a single-organization read-only account, and the
 // backend rejects writes for this role anyway even if a link were reachable.
-const ORG_VIEWER_ALLOWED = ['/admin/dashboard', '/admin/users', '/admin/batches', '/admin/protocols', '/admin/certificates', '/admin/progress']
+const ORG_VIEWER_ALLOWED = ['/admin/dashboard', '/admin/users', '/admin/batches', '/admin/protocols', '/admin/certificates', '/admin/progress', '/admin/renewals']
 
 router.beforeEach((to, from, next) => {
   const token = localStorage.getItem('access_token')
