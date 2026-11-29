@@ -1,0 +1,10 @@
+# Корпоративная установка — поверх docker-compose.prod.yml:
+#   docker compose -f docker-compose.prod.yml -f docker-compose.corp.yml up -d --build
+# Отличия: свой nginx-конфиг (HTTP во внутренней сети), только порт 80.
+services:
+  nginx:
+    ports: !override
+      - "80:80"
+    volumes: !override
+      - ./docker/nginx/nginx.corp.conf:/etc/nginx/nginx.conf:ro
+      - ./storage:/storage:ro
