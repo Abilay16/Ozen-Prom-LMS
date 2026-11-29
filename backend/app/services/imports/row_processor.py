@@ -23,7 +23,8 @@ from app.models.assignment import UserCourseAssignment, AssignmentStatus
 from app.models.discipline import Discipline
 from app.services.imports.parser import ImportParserService
 from app.services.users.factory import UserFactoryService
-from app.services.users.matching import find_existing_user, get_or_create_org
+from app.services.users.matching import find_existing_user, get_or_create_org, clean_personnel_number
+from app.core.config import settings
 from app.services.positions.normalizer import normalize_position, find_course_for_position
 
 
@@ -50,6 +51,7 @@ class ImportRowProcessor:
                 batch_disciplines.append(d)
 
         credentials: list[dict] = []
+        problems: list[dict] = []  # что методисту нужно доделать руками
         created_count = duplicate_count = error_count = manual_count = 0
 
         for row in preview["rows"]:
@@ -59,28 +61,62 @@ class ImportRowProcessor:
                     raw_data=row["raw"], status=ImportRowStatus.error,
                     error_message="; ".join(row["warnings"]),
                 ))
+                problems.append({"row": row["row_number"], "full_name": row.get("full_name") or "",
+                                 "reason": "; ".join(row["warnings"])})
                 error_count += 1
                 continue
 
             full_name = row["full_name"]
             position_raw = row["position"]
             org_name = row.get("organization", "").strip()
+            pn = clean_personnel_number(row.get("personnel_number"))
             norm_name = UserFactoryService.normalize_full_name(full_name)
             norm_position = normalize_position(position_raw)
 
             # Организация строки, а если её нет — организация самого потока.
-            org = await get_or_create_org(self.db, org_name)
+            org = await get_or_create_org(self.db, org_name, allow_create=settings.ORG_AUTO_CREATE)
             org_id = org.id if org else batch.organization_id
 
-            existing = await find_existing_user(self.db, norm_name, org_id)
+            # Корпоративная установка: ПСП только из справочника. Незнакомое
+            # или пустое ПСП — строка на проверку, аккаунт не создаём (иначе
+            # опечатка в названии плодит «новые организации» и двойников).
+            if not settings.ORG_AUTO_CREATE and not org_id:
+                reason = (f"ПСП «{org_name}» нет в справочнике организаций" if org_name
+                          else "Не указано ПСП")
+                self.db.add(ImportRow(
+                    batch_id=batch.id, row_number=row["row_number"], raw_data=row["raw"],
+                    status=ImportRowStatus.manual_review,
+                    error_message=f"{reason} — добавьте сотрудника вручную или исправьте файл",
+                ))
+                problems.append({"row": row["row_number"], "full_name": full_name,
+                                 "reason": f"{reason} — сотрудник не добавлен"})
+                manual_count += 1
+                continue
+
+            existing = await find_existing_user(self.db, norm_name, org_id, pn)
 
             if existing:
+                note = "Уже есть в системе — прежний логин"
+                if existing.normalized_full_name != norm_name:
+                    note += f"; в файле ФИО «{full_name}», в системе «{existing.full_name}» (совпал табельный №)"
                 self.db.add(ImportRow(
                     batch_id=batch.id, row_number=row["row_number"],
                     raw_data=row["raw"], status=ImportRowStatus.duplicate,
-                    error_message="Пользователь уже существует", user_id=existing.id,
+                    error_message=note, user_id=existing.id,
                 ))
                 duplicate_count += 1
+                # Повторное обучение: человеку нужен его логин — показываем
+                # в общем списке (пароль прежний, если его не меняли).
+                credentials.append({
+                    "num": len(credentials) + 1,
+                    "full_name": existing.full_name,
+                    "organization": org_name or "",
+                    "position": existing.position_raw or position_raw,
+                    "login": existing.login,
+                    "password": existing.plain_password or "прежний",
+                    "courses": "",
+                    "existing": True,
+                })
                 for disc in batch_disciplines:
                     course = await self._find_course_for_position(disc.id, norm_position)
                     if course:
@@ -102,6 +138,7 @@ class ImportRowProcessor:
             user, plain_password = await user_factory.create_user(
                 full_name=full_name, organization_id=org_id,
                 position_raw=position_raw, batch_id=batch.id,
+                personnel_number=pn,
             )
             user.plain_password = plain_password
 
@@ -120,7 +157,7 @@ class ImportRowProcessor:
                     no_course_discs.append(disc.name)
 
             credentials.append({
-                "num": created_count + duplicate_count + 1,
+                "num": len(credentials) + 1,
                 "full_name": full_name,
                 "organization": org_name or "",
                 "position": position_raw,
@@ -132,6 +169,8 @@ class ImportRowProcessor:
             row_status = ImportRowStatus.ok if assigned_courses else ImportRowStatus.manual_review
             if not assigned_courses:
                 manual_count += 1
+                problems.append({"row": row["row_number"], "full_name": full_name,
+                                 "reason": f"Нет курса для должности «{position_raw or '—'}»"})
             else:
                 created_count += 1
 
@@ -154,6 +193,7 @@ class ImportRowProcessor:
                 "total": len(preview["rows"]),
             },
             "credentials": credentials,
+            "problems": problems,
             "disciplines_used": [d.name for d in batch_disciplines],
         }
 

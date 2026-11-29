@@ -2,7 +2,7 @@ import uuid
 from datetime import datetime, timezone
 from typing import Optional
 
-from sqlalchemy import String, Boolean, DateTime, ForeignKey, text
+from sqlalchemy import String, Boolean, DateTime, ForeignKey, Index, text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.core.database import Base
@@ -11,6 +11,12 @@ from app.core.database import Base
 class User(Base):
     """Learner — employee of a client organization."""
     __tablename__ = "users"
+    __table_args__ = (
+        Index(
+            "uq_users_org_personnel_number", "organization_id", "personnel_number", unique=True,
+            postgresql_where=text("personnel_number IS NOT NULL AND organization_id IS NOT NULL"),
+        ),
+    )
 
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
     login: Mapped[str] = mapped_column(String(100), unique=True, nullable=False, index=True)
@@ -30,6 +36,8 @@ class User(Base):
         ForeignKey("positions.id", ondelete="SET NULL")
     )
     position_raw: Mapped[str | None] = mapped_column(String(255))  # original from Excel
+    # Табельный номер: уникален внутри организации (ПСП), между ПСП повторяется.
+    personnel_number: Mapped[str | None] = mapped_column(String(32))
     education: Mapped[str | None] = mapped_column(String(50))  # высшее / среднее / среднее специальное
     batch_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("training_batches.id", ondelete="SET NULL")

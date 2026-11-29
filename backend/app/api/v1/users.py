@@ -27,6 +27,7 @@ class UserOut(BaseModel):
     full_name: str
     organization_id: Optional[UUID]
     position_raw: Optional[str]
+    personnel_number: Optional[str] = None
     education: Optional[str] = None
     is_active: bool
     plain_password: Optional[str] = None
@@ -56,31 +57,36 @@ class CreateUserRequest(BaseModel):
     organization_id: Optional[UUID] = None   # fallback if ID is known
     login: Optional[str] = None       # omit to auto-generate
     password: Optional[str] = None    # omit to auto-generate
+    personnel_number: Optional[str] = None
+
+
+async def _ensure_personnel_number_free(db, org_id, pn, exclude_user_id=None):
+    """Табельный № уникален внутри организации (ПСП)."""
+    if not (org_id and pn):
+        return
+    q = select(User).where(User.organization_id == org_id, User.personnel_number == pn)
+    if exclude_user_id:
+        q = q.where(User.id != exclude_user_id)
+    holder = (await db.execute(q.limit(1))).scalar_one_or_none()
+    if holder:
+        raise ConflictError(f"Табельный № {pn} в этой организации уже у сотрудника «{holder.full_name}»")
 
 
 @router.post("", response_model=UserOut, status_code=201)
 async def create_user(data: CreateUserRequest, db: DB, admin: CurrentAdmin):
-    from sqlalchemy import func as sql_func
-    from app.models.organization import Organization
+    from app.services.users.matching import get_or_create_org, clean_personnel_number
 
-    # Resolve organization
+    # Организация: по id, иначе по названию (в корпоративной установке —
+    # только из справочника, без автосоздания).
     org_id = data.organization_id
-    if not org_id and data.organization_name:
-        name_clean = data.organization_name.strip()
-        result = await db.execute(
-            select(Organization).where(
-                sql_func.lower(Organization.name) == name_clean.lower()
-            )
-        )
-        org = result.scalar_one_or_none()
-        if org:
-            org_id = org.id
-        else:
-            # Create new organization automatically
-            new_org = Organization(name=name_clean)
-            db.add(new_org)
-            await db.flush()
-            org_id = new_org.id
+    if not org_id and data.organization_name and data.organization_name.strip():
+        org = await get_or_create_org(db, data.organization_name, allow_create=settings.ORG_AUTO_CREATE)
+        if not org:
+            raise HTTPException(status_code=422, detail=f"Организации «{data.organization_name.strip()}» нет в справочнике")
+        org_id = org.id
+
+    pn = clean_personnel_number(data.personnel_number) if org_id else None
+    await _ensure_personnel_number_free(db, org_id, pn)
 
     # If custom login provided, check uniqueness
     if data.login is not None:
@@ -102,6 +108,7 @@ async def create_user(data: CreateUserRequest, db: DB, admin: CurrentAdmin):
             organization_id=org_id,
             position_raw=data.position_raw,
             education=data.education,
+            personnel_number=pn,
         )
         db.add(user)
         await db.flush()
@@ -110,6 +117,7 @@ async def create_user(data: CreateUserRequest, db: DB, admin: CurrentAdmin):
             full_name=data.full_name,
             organization_id=org_id,
             position_raw=data.position_raw,
+            personnel_number=pn,
         )
         user.plain_password = plain
         user.education = data.education
@@ -145,8 +153,14 @@ async def list_users(
     limit: int = 50,
 ):
     q = select(User)
-    if search:
-        q = q.where(User.normalized_full_name.ilike(f"%{search.lower()}%"))
+    if search and search.strip():
+        s = search.strip()
+        # ФИО, логин или табельный номер.
+        q = q.where(
+            User.normalized_full_name.ilike(f"%{s.lower()}%")
+            | (func.lower(User.login) == s.lower())
+            | (User.personnel_number == s)
+        )
     # An org viewer is always scoped to their own organization — ignore
     # whatever the client asked for, never trust a client-supplied org filter
     # for access control.
@@ -173,6 +187,8 @@ class UpdateUserRequest(BaseModel):
     position_raw: Optional[str] = None
     education: Optional[str] = None
     new_password: Optional[str] = None
+    personnel_number: Optional[str] = None  # "" — очистить
+    organization_name: Optional[str] = None  # перевод в другую организацию (ПСП)
 
 
 @router.patch("/{user_id}", response_model=UserOut)
@@ -190,6 +206,24 @@ async def update_user(user_id: UUID, data: UpdateUserRequest, db: DB, admin: Cur
         user.position_raw = data.position_raw
     if data.education is not None:
         user.education = data.education
+    if data.organization_name and data.organization_name.strip():
+        # Раньше поле приходило с формы, но молча игнорировалось.
+        from app.services.users.matching import get_or_create_org
+        org = await get_or_create_org(db, data.organization_name, allow_create=settings.ORG_AUTO_CREATE)
+        if not org:
+            raise HTTPException(status_code=422, detail=f"Организации «{data.organization_name.strip()}» нет в справочнике")
+        if org.id != user.organization_id:
+            # Табельный № принадлежит организации: при переводе проверяем его в новой.
+            new_pn = user.personnel_number if data.personnel_number is None else None
+            await _ensure_personnel_number_free(db, org.id, new_pn, exclude_user_id=user.id)
+            user.organization_id = org.id
+    if data.personnel_number is not None:
+        from app.services.users.matching import clean_personnel_number
+        pn = clean_personnel_number(data.personnel_number)
+        if pn and not user.organization_id:
+            raise HTTPException(status_code=422, detail="Табельный № указывается вместе с организацией сотрудника")
+        await _ensure_personnel_number_free(db, user.organization_id, pn, exclude_user_id=user.id)
+        user.personnel_number = pn
     if data.new_password:
         user.password_hash = hash_password(data.new_password)
         user.plain_password = data.new_password

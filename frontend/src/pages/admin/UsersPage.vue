@@ -6,7 +6,7 @@
     </div>
     <div class="card">
       <div class="flex gap-4 mb-4">
-        <input v-model="search" type="text" placeholder="Поиск по ФИО..." class="input-field max-w-xs" />
+        <input v-model="search" type="text" placeholder="ФИО, логин или таб. №" class="input-field max-w-xs" />
         <select v-model="statusFilter" class="input-field max-w-[180px]">
           <option value="active">Активные</option>
           <option value="inactive">Неактивные</option>
@@ -20,6 +20,7 @@
           <tr class="border-b border-gray-200 text-left">
             <th class="py-3 px-2 font-semibold text-gray-600">Фото</th>
             <th class="py-3 px-2 font-semibold text-gray-600">ФИО</th>
+            <th class="py-3 px-2 font-semibold text-gray-600 whitespace-nowrap">Таб. №</th>
             <th class="py-3 px-2 font-semibold text-gray-600">Логин</th>
             <th v-if="canEdit" class="py-3 px-2 font-semibold text-gray-600">Пароль</th>
             <th class="py-3 px-2 font-semibold text-gray-600">Должность</th>
@@ -33,10 +34,11 @@
             <td class="py-3 px-2">
               <div class="w-9 h-9 rounded-full overflow-hidden bg-gray-100 flex items-center justify-center">
                 <img v-if="u.photo_url" :src="u.photo_url" loading="lazy" decoding="async" width="36" height="36" class="w-full h-full object-cover" alt="" />
-                <span v-else class="text-lg">👤</span>
+                <UserRound v-else :size="18" class="text-gray-400" aria-hidden="true" />
               </div>
             </td>
             <td class="py-3 px-2">{{ u.full_name }}</td>
+            <td class="py-3 px-2 tabular-nums text-gray-600">{{ u.personnel_number || '—' }}</td>
             <td class="py-3 px-2 font-mono text-gray-500">{{ u.login }}</td>
             <td v-if="canEdit" class="py-3 px-2">
               <span v-if="u.plain_password" class="font-mono text-gray-700">{{ u.plain_password }}</span>
@@ -56,7 +58,7 @@
             </td>
           </tr>
           <tr v-if="!users.length">
-            <td colspan="8" class="text-center text-gray-400 py-10">
+            <td colspan="9" class="text-center text-gray-400 py-10">
               {{ search ? 'Никого не найдено по этому запросу.' : (canEdit ? 'Нет пользователей. Добавьте первого.' : 'Сотрудников пока нет.') }}
             </td>
           </tr>
@@ -73,7 +75,7 @@
         <div v-if="editing" class="flex items-center gap-4">
           <div class="w-16 h-16 rounded-full overflow-hidden bg-gray-100 flex items-center justify-center shrink-0">
             <img v-if="editing.photo_url" :src="editing.photo_url + '?t=' + photoTs" class="w-full h-full object-cover" alt="Фото" />
-            <span v-else class="text-3xl">👤</span>
+            <UserRound v-else :size="30" class="text-gray-400" aria-hidden="true" />
           </div>
           <div>
             <label class="text-sm font-medium text-gray-700 block mb-1">Фото пользователя</label>
@@ -109,11 +111,16 @@
             </select>
           </div>
           <div>
-            <label class="text-sm font-medium text-gray-700">Организация</label>
-            <input v-model="form.organization_name" list="orgs-datalist" class="input-field mt-1" placeholder="Название организации" />
+            <label class="text-sm font-medium text-gray-700">{{ appConfig.org_auto_create ? 'Организация' : 'ПСП' }}</label>
+            <input v-model="form.organization_name" list="orgs-datalist" class="input-field mt-1" placeholder="Начните вводить…" autocomplete="off" />
             <datalist id="orgs-datalist">
               <option v-for="o in orgs" :key="o.id" :value="o.name" />
             </datalist>
+          </div>
+          <div v-if="editing || form.role === 'learner'">
+            <label class="text-sm font-medium text-gray-700" for="u-pn">Табельный №</label>
+            <input id="u-pn" v-model="form.personnel_number" class="input-field mt-1" inputmode="numeric" />
+            <p class="text-xs text-gray-400 mt-1">Уникален внутри организации.</p>
           </div>
           <div v-if="!editing">
             <label class="text-sm font-medium text-gray-700">Роль</label>
@@ -159,6 +166,8 @@ import RowsSkeleton from '@/components/RowsSkeleton.vue'
 import { useRole } from '@/composables/useRole'
 import { usePagedList } from '@/composables/usePagedList'
 import LoadMore from '@/components/LoadMore.vue'
+import { UserRound } from 'lucide-vue-next'
+import { appConfig } from '@/services/appConfig'
 
 const toast = useToast()
 const { canEdit } = useRole()
@@ -201,7 +210,7 @@ function load() {
 
 function openCreate() {
   editing.value = null
-  form.value = { full_name: '', login: '', new_password: '', position_raw: '', education: '', organization_name: '', role: 'learner', org_viewer_organization_id: '', is_active: true }
+  form.value = { full_name: '', login: '', new_password: '', position_raw: '', education: '', organization_name: '', personnel_number: '', role: 'learner', org_viewer_organization_id: '', is_active: true }
   modal.value = true
 }
 
@@ -212,6 +221,7 @@ function openEdit(u) {
     position_raw: u.position_raw || '',
     education: u.education || '',
     organization_name: orgName(u.organization_id) !== '—' ? orgName(u.organization_id) : '',
+    personnel_number: u.personnel_number || '',
     is_active: u.is_active,
     new_password: '',
     current_password: u.plain_password || '',
@@ -235,6 +245,7 @@ async function save() {
         position_raw: form.value.position_raw,
         education: form.value.education,
         is_active: form.value.is_active,
+        personnel_number: form.value.personnel_number || '',
       }
       if (form.value.organization_name) payload.organization_name = form.value.organization_name
       if (form.value.new_password) payload.new_password = form.value.new_password
@@ -252,6 +263,7 @@ async function save() {
       if (form.value.position_raw) payload.position_raw = form.value.position_raw
       if (form.value.education) payload.education = form.value.education
       if (form.value.organization_name) payload.organization_name = form.value.organization_name
+      if (form.value.personnel_number) payload.personnel_number = form.value.personnel_number
       const { data } = await api.post('/admin/users', payload)
       users.value.unshift(data)
       list.total.value++

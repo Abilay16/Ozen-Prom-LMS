@@ -26,6 +26,10 @@
       </div>
       <h1 class="hero__title">{{ assignment.course?.name }}</h1>
       <p v-if="assignment.course?.description" class="hero__desc">{{ assignment.course.description }}</p>
+      <p v-if="assignment.batch" class="hero__batch">
+        Поток П-{{ String(assignment.batch.number).padStart(4, '0') }}
+        <template v-if="assignment.batch.exam_date"> · экзамен {{ assignment.batch.exam_date.split('-').reverse().join('.') }}</template>
+      </p>
     </section>
 
     <!-- Шаг 1: материалы -->
@@ -515,6 +519,7 @@ async function downloadMaterial(mat) {
   color: #101828; text-wrap: balance;
 }
 .hero__desc { margin-top: 0.4rem; color: #4b5565; font-size: 0.925rem; text-wrap: pretty; }
+.hero__batch { margin-top: 0.6rem; font-size: 0.8rem; color: #6b7280; font-variant-numeric: tabular-nums; }
 
 .step-title {
   display: flex; align-items: center; gap: 0.6rem;

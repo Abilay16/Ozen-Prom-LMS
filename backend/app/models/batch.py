@@ -2,7 +2,9 @@ import uuid
 from datetime import datetime, timezone
 from enum import Enum
 
-from sqlalchemy import String, DateTime, ForeignKey, Text, Enum as SAEnum, JSON
+from datetime import date
+
+from sqlalchemy import String, DateTime, Date, Integer, ForeignKey, Text, Enum as SAEnum, JSON, Sequence
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.core.database import Base
@@ -19,7 +21,14 @@ class TrainingBatch(Base):
     __tablename__ = "training_batches"
 
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    # Сквозной номер потока — то, по чему поток однозначно находится
+    # (названия повторяются). Показывается как «П-0042».
+    number: Mapped[int] = mapped_column(
+        Integer, Sequence("training_batch_number_seq"), unique=True, nullable=False,
+    )
     name: Mapped[str] = mapped_column(String(255), nullable=False)
+    start_date: Mapped[date | None] = mapped_column(Date)
+    exam_date: Mapped[date | None] = mapped_column(Date)
     organization_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("organizations.id", ondelete="SET NULL"), index=True
     )
@@ -37,6 +46,10 @@ class TrainingBatch(Base):
         DateTime(timezone=True), default=lambda: datetime.now(timezone.utc)
     )
     confirmed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+    @property
+    def code(self) -> str:
+        return f"П-{self.number:04d}" if self.number else ""
 
     # Relationships
     organization: Mapped["Organization"] = relationship("Organization", back_populates="batches")  # noqa

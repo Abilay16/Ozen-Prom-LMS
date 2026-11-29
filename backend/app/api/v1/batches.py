@@ -1,3 +1,4 @@
+from datetime import date
 from uuid import UUID
 from typing import Optional
 from pydantic import BaseModel
@@ -13,9 +14,65 @@ router = APIRouter()
 
 
 class BatchCreate(BaseModel):
-    name: str
+    # Название необязательно: поток однозначно определяется номером (П-0042),
+    # а без названия оно собирается из дисциплин и дат.
+    name: Optional[str] = None
     discipline_ids: list[UUID] = []
     notes: Optional[str] = None
+    start_date: Optional[date] = None
+    exam_date: Optional[date] = None
+
+
+class BatchUpdate(BaseModel):
+    name: Optional[str] = None
+    notes: Optional[str] = None
+    start_date: Optional[date] = None
+    exam_date: Optional[date] = None
+
+
+def _visible_to_org(org_id):
+    """Поток виден просмотру организации, если он её целиком или в нём есть
+    хоть один её сотрудник (потоки бывают сборными из разных ПСП)."""
+    from sqlalchemy import or_, exists
+    from app.models.assignment import UserCourseAssignment
+    from app.models.user import User
+    return or_(
+        TrainingBatch.organization_id == org_id,
+        exists().where(
+            UserCourseAssignment.batch_id == TrainingBatch.id,
+            UserCourseAssignment.user_id == User.id,
+            User.organization_id == org_id,
+        ),
+    )
+
+
+def _fmt(d: date | None) -> str:
+    return d.strftime("%d.%m.%Y") if d else ""
+
+
+def _auto_name(disc_names: list[str], start: date | None, exam: date | None) -> str:
+    parts = [", ".join(disc_names) or "Поток"]
+    if start and exam and start != exam:
+        parts.append(f"{start.strftime('%d.%m')}–{_fmt(exam)}")
+    elif start or exam:
+        parts.append(_fmt(exam or start))
+    return " · ".join(parts)
+
+
+def _batch_out(b: TrainingBatch, disc_names: list[str]) -> dict:
+    return {
+        "id": b.id,
+        "number": b.number,
+        "code": b.code,
+        "name": b.name,
+        "status": b.status,
+        "discipline_ids": b.discipline_ids,
+        "discipline_names": disc_names,
+        "start_date": b.start_date,
+        "exam_date": b.exam_date,
+        "created_at": b.created_at,
+        "notes": b.notes,
+    }
 
 
 @router.get("")
@@ -23,7 +80,7 @@ async def list_batches(db: DB, admin: CurrentAdmin):  # all admins can read
     q = select(TrainingBatch).order_by(TrainingBatch.created_at.desc())
     org_id = org_scope_id(admin)
     if org_id:
-        q = q.where(TrainingBatch.organization_id == org_id)
+        q = q.where(_visible_to_org(org_id))
     result = await db.execute(q)
     batches = result.scalars().all()
 
@@ -42,32 +99,63 @@ async def list_batches(db: DB, admin: CurrentAdmin):  # all admins can read
         for d in disc_result.scalars().all():
             disc_map[str(d.id)] = d.name
 
+    # Сколько человек в потоке (по назначениям — сюда попадают и те, кто
+    # проходит обучение повторно, а не только впервые созданные в потоке).
+    from sqlalchemy import func
+    from app.models.assignment import UserCourseAssignment
+    counts = dict((await db.execute(
+        select(UserCourseAssignment.batch_id, func.count(func.distinct(UserCourseAssignment.user_id)))
+        .where(UserCourseAssignment.batch_id.in_([b.id for b in batches]))
+        .group_by(UserCourseAssignment.batch_id)
+    )).all()) if batches else {}
+
     out = []
     for b in batches:
         disc_names = [disc_map[str(did)] for did in (b.discipline_ids or []) if str(did) in disc_map]
-        out.append({
-            "id": b.id,
-            "name": b.name,
-            "status": b.status,
-            "discipline_ids": b.discipline_ids,
-            "discipline_names": disc_names,
-            "created_at": b.created_at,
-            "notes": b.notes,
-        })
+        out.append({**_batch_out(b, disc_names), "people_count": counts.get(b.id, 0)})
     return out
 
 
 @router.post("", status_code=201)
 async def create_batch(body: BatchCreate, db: DB, admin: CurrentSuperAdmin):
+    if body.start_date and body.exam_date and body.exam_date < body.start_date:
+        raise HTTPException(status_code=422, detail="Дата экзамена раньше начала обучения")
+    disc_names = []
+    if body.discipline_ids:
+        disc_names = [d.name for d in (await db.execute(
+            select(Discipline).where(Discipline.id.in_(body.discipline_ids)).order_by(Discipline.name)
+        )).scalars().all()]
+    name = " ".join((body.name or "").split()) or _auto_name(disc_names, body.start_date, body.exam_date)
     batch = TrainingBatch(
-        name=body.name,
+        name=name,
         notes=body.notes,
         discipline_ids=[str(did) for did in body.discipline_ids],
+        start_date=body.start_date,
+        exam_date=body.exam_date,
         created_by_id=admin.id,
     )
     db.add(batch)
     await db.flush()
-    return batch
+    await db.refresh(batch)  # номер выдаёт база
+    return _batch_out(batch, disc_names)
+
+
+@router.patch("/{batch_id}")
+async def update_batch(batch_id: UUID, body: BatchUpdate, db: DB, admin: CurrentSuperAdmin):
+    batch = (await db.execute(select(TrainingBatch).where(TrainingBatch.id == batch_id))).scalar_one_or_none()
+    if not batch:
+        raise NotFoundError("Поток не найден")
+    data = body.model_dump(exclude_unset=True)
+    if "name" in data:
+        name = " ".join((data["name"] or "").split())
+        if name:
+            batch.name = name
+    for k in ("notes", "start_date", "exam_date"):
+        if k in data:
+            setattr(batch, k, data[k])
+    if batch.start_date and batch.exam_date and batch.exam_date < batch.start_date:
+        raise HTTPException(status_code=422, detail="Дата экзамена раньше начала обучения")
+    return {"ok": True}
 
 
 @router.get("/{batch_id}")
@@ -80,7 +168,9 @@ async def get_batch(batch_id: UUID, db: DB, admin: CurrentAdmin):  # all admins 
     if not batch:
         raise NotFoundError("Поток не найден")
     org_id = org_scope_id(admin)
-    if org_id and batch.organization_id != org_id:
+    if org_id and not (await db.execute(
+        select(TrainingBatch.id).where(TrainingBatch.id == batch_id, _visible_to_org(org_id))
+    )).first():
         raise NotFoundError("Поток не найден")
     # Count import rows
     rows_result = await db.execute(
@@ -97,13 +187,8 @@ async def get_batch(batch_id: UUID, db: DB, admin: CurrentAdmin):  # all admins 
             for d in disc_result.scalars().all()
         ]
     return {
-        "id": batch.id,
-        "name": batch.name,
-        "status": batch.status,
-        "discipline_ids": batch.discipline_ids,
+        **_batch_out(batch, [d["name"] for d in disc_names_detail]),
         "disciplines": disc_names_detail,
-        "notes": batch.notes,
-        "created_at": batch.created_at,
         "excel_file_path": batch.excel_file_path,
         "row_summary": {
             "total": len(rows),
@@ -117,16 +202,47 @@ async def get_batch(batch_id: UUID, db: DB, admin: CurrentAdmin):  # all admins 
 
 @router.delete("/{batch_id}", status_code=204)
 async def delete_batch(batch_id: UUID, db: DB, admin: CurrentSuperAdmin, deactivate_users: bool = False):
-    """Delete a batch. If deactivate_users=true, also deactivate all users in this batch."""
+    """Удалить поток (ошибочно созданный). Поток с историей — кто-то уже
+    проходил тест или по нему есть протокол — удалить нельзя: удостоверения и
+    протоколы потеряли бы связь «из какого потока»."""
+    from sqlalchemy import func
     from app.models.user import User
+    from app.models.assignment import UserCourseAssignment, AssignmentStatus
+    from app.models.protocol import Protocol
     result = await db.execute(select(TrainingBatch).where(TrainingBatch.id == batch_id))
     batch = result.scalar_one_or_none()
     if not batch:
         raise NotFoundError("Поток не найден")
-    if deactivate_users:
-        users_result = await db.execute(select(User).where(User.batch_id == batch_id))
-        for u in users_result.scalars().all():
+
+    started = (await db.execute(select(func.count()).select_from(UserCourseAssignment).where(
+        UserCourseAssignment.batch_id == batch_id,
+        UserCourseAssignment.status != AssignmentStatus.assigned,
+    ))).scalar()
+    protocols = (await db.execute(select(func.count()).select_from(Protocol).where(Protocol.batch_id == batch_id))).scalar()
+    if started or protocols:
+        raise ConflictError(
+            f"В потоке {batch.code} уже есть результаты обучения"
+            + (f" и протоколы ({protocols})" if protocols else "")
+            + " — удалить его нельзя, это сотрёт историю."
+        )
+
+    member_ids = set((await db.execute(
+        select(UserCourseAssignment.user_id).where(UserCourseAssignment.batch_id == batch_id)
+    )).scalars().all())
+    if deactivate_users and member_ids:
+        # Только тех, у кого нет других потоков: человек мог прийти сюда на
+        # продление и сейчас учиться где-то ещё.
+        elsewhere = set((await db.execute(
+            select(UserCourseAssignment.user_id).where(
+                UserCourseAssignment.user_id.in_(member_ids),
+                UserCourseAssignment.batch_id != batch_id,
+            )
+        )).scalars().all())
+        for u in (await db.execute(select(User).where(User.id.in_(member_ids - elsewhere)))).scalars().all():
             u.is_active = False
+    # Назначения потока — только «назначен», без истории: удаляем вместе с ним.
+    from sqlalchemy import delete as sa_delete
+    await db.execute(sa_delete(UserCourseAssignment).where(UserCourseAssignment.batch_id == batch_id))
     await db.delete(batch)
 
 
@@ -168,6 +284,26 @@ async def preview_import(batch_id: UUID, db: DB, admin: CurrentSuperAdmin):
 
     service = ImportParserService()
     preview = service.parse_preview(batch.excel_file_path)
+
+    # Корпоративная установка: ПСП — только из справочника. Показываем
+    # незнакомые ещё до подтверждения, чтобы поправить файл заранее.
+    from app.core.config import settings
+    if not settings.ORG_AUTO_CREATE and not preview.get("parse_error"):
+        from app.services.users.matching import find_org
+        known: dict[str, bool] = {}
+        for row in preview["rows"]:
+            if row["status"] == "error":
+                continue
+            name = row.get("organization", "")
+            if not name and batch.organization_id:
+                continue
+            if name not in known:
+                known[name] = bool(name) and (await find_org(db, name)) is not None
+            if not known[name]:
+                row["warnings"].append(f"ПСП «{name}» нет в справочнике" if name else "Не указано ПСП")
+                row["status"] = "manual_review"
+        for k in ("ok", "manual_review", "error"):
+            preview[k] = sum(1 for r in preview["rows"] if r["status"] == k)
     return preview
 
 
@@ -200,15 +336,18 @@ class ManualUserAdd(BaseModel):
     full_name: str
     position: str = ""
     organization: str = ""
+    personnel_number: str = ""
 
 
 @router.post("/{batch_id}/add-user", status_code=201)
 async def add_user_manually(batch_id: UUID, body: ManualUserAdd, db: DB, admin: CurrentSuperAdmin):
-    """Manually add a single user to a batch and assign courses."""
+    """Добавить одного сотрудника в поток и назначить курсы. Если человек уже
+    есть в системе (повторное обучение) — добавляется он же, с прежним логином."""
     from fastapi import HTTPException
+    from app.core.config import settings
     from app.services.users.factory import UserFactoryService
     from app.services.positions.normalizer import normalize_position, find_course_for_position
-    from app.services.users.matching import find_existing_user, get_or_create_org
+    from app.services.users.matching import find_existing_user, get_or_create_org, clean_personnel_number
     from app.models.assignment import UserCourseAssignment, AssignmentStatus
 
     result = await db.execute(select(TrainingBatch).where(TrainingBatch.id == batch_id))
@@ -219,31 +358,41 @@ async def add_user_manually(batch_id: UUID, body: ManualUserAdd, db: DB, admin: 
     full_name = " ".join(body.full_name.split())
     position_raw = body.position.strip()
     org_name = body.organization.strip()
+    pn = clean_personnel_number(body.personnel_number)
 
     if not full_name:
         raise HTTPException(status_code=422, detail="ФИО не может быть пустым")
 
-    org = await get_or_create_org(db, org_name)
+    org = await get_or_create_org(db, org_name, allow_create=settings.ORG_AUTO_CREATE)
+    if org_name and not org:
+        raise HTTPException(status_code=422, detail=f"Организации «{org_name}» нет в справочнике. Выберите из списка.")
     org_id = org.id if org else batch.organization_id
+    if not settings.ORG_AUTO_CREATE and not org_id:
+        raise HTTPException(status_code=422, detail="Укажите ПСП сотрудника")
 
     norm_name = UserFactoryService.normalize_full_name(full_name)
     norm_position = normalize_position(position_raw)
 
-    existing = await find_existing_user(db, norm_name, org_id)
+    user = await find_existing_user(db, norm_name, org_id, pn)
+    existing = user is not None
     if existing:
-        raise HTTPException(status_code=409, detail=f"Пользователь «{full_name}» уже существует в этой организации")
-
-    # Create user
-    user_factory = UserFactoryService(db)
-    user, plain_password = await user_factory.create_user(
-        full_name=full_name,
-        organization_id=org_id,
-        position_raw=position_raw,
-        batch_id=batch.id,
-    )
-    # Как и при импорте из Excel: пароль виден админу в списке пользователей
-    # (раньше у добавленных вручную там было «не задан»).
-    user.plain_password = plain_password
+        plain_password = user.plain_password or "прежний"
+        if not user.is_active:
+            user.is_active = True
+        if position_raw and position_raw != (user.position_raw or ""):
+            user.position_raw = position_raw  # должность могла смениться
+        norm_position = normalize_position(user.position_raw or "")
+    else:
+        user_factory = UserFactoryService(db)
+        user, plain_password = await user_factory.create_user(
+            full_name=full_name,
+            organization_id=org_id,
+            position_raw=position_raw,
+            batch_id=batch.id,
+            personnel_number=pn,
+        )
+        # Как и при импорте из Excel: пароль виден админу в списке пользователей.
+        user.plain_password = plain_password
 
     # Assign courses for each discipline in the batch
     batch_disciplines: list[Discipline] = []
@@ -253,8 +402,17 @@ async def add_user_manually(batch_id: UUID, body: ManualUserAdd, db: DB, admin: 
         if d:
             batch_disciplines.append(d)
 
+    in_batch = set((await db.execute(
+        select(UserCourseAssignment.discipline_id).where(
+            UserCourseAssignment.user_id == user.id, UserCourseAssignment.batch_id == batch.id)
+    )).scalars().all())
+    if existing and batch_disciplines and in_batch.issuperset(d.id for d in batch_disciplines):
+        raise HTTPException(status_code=409, detail=f"«{user.full_name}» уже в этом потоке")
+
     assigned_courses = []
     for disc in batch_disciplines:
+        if disc.id in in_batch:
+            continue
         course = await find_course_for_position(db, disc.id, norm_position)
         if course:
             db.add(UserCourseAssignment(
@@ -267,12 +425,13 @@ async def add_user_manually(batch_id: UUID, body: ManualUserAdd, db: DB, admin: 
     await db.flush()
     return {
         "user_id": str(user.id),
-        "full_name": full_name,
+        "full_name": user.full_name,
         "login": user.login,
         "password": plain_password,
-        "organization": org_name,
-        "position": position_raw,
+        "organization": org.name if org else org_name,
+        "position": user.position_raw or position_raw,
         "courses": ", ".join(assigned_courses) or "—",
+        "existing": existing,
     }
 
 
@@ -296,8 +455,12 @@ async def rematch_user_courses(batch_id: UUID, user_id: UUID, db: DB, admin: Cur
 
     norm_position = normalize_position(user.position_raw or "")
 
+    # Только назначения ЭТОГО потока: при повторном обучении (через год) у
+    # человека есть та же дисциплина из прошлого потока — раньше из-за этого
+    # курс в новом потоке не назначался никогда.
     existing_res = await db.execute(
-        select(UserCourseAssignment).where(UserCourseAssignment.user_id == user_id)
+        select(UserCourseAssignment).where(
+            UserCourseAssignment.user_id == user_id, UserCourseAssignment.batch_id == batch_id)
     )
     covered_discipline_ids = {a.discipline_id for a in existing_res.scalars().all()}
 

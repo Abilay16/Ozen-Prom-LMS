@@ -5,7 +5,6 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select
 from sqlalchemy.orm import selectinload
 
-from app.models.import_row import ImportRow
 from app.models.assignment import UserCourseAssignment
 from app.models.attempt import AttemptStatus
 from app.models.user import User
@@ -34,28 +33,43 @@ class ExportService:
         wb = Workbook()
         ws = wb.active
         ws.title = "Доступы"
-        _style_header(ws, ["№", "ФИО", "Логин", "Пароль", "Организация", "Должность", "Назначенные курсы"])
+        _style_header(ws, ["№", "ФИО", "Таб. №", "Логин", "Пароль", "Организация", "Должность", "Курсы в потоке"])
 
+        # Состав потока — по назначениям: и загруженные из Excel, и добавленные
+        # вручную, и пришедшие повторно (раньше брались только строки
+        # Excel-импорта — без ручных и с пустым паролем у повторных).
         result = await self.db.execute(
-            select(ImportRow)
-            .options(selectinload(ImportRow.user))
-            .where(ImportRow.batch_id == batch_id, ImportRow.user_id.isnot(None))
-            .order_by(ImportRow.row_number)
+            select(UserCourseAssignment)
+            .options(
+                selectinload(UserCourseAssignment.user).selectinload(User.organization),
+                selectinload(UserCourseAssignment.course),
+                selectinload(UserCourseAssignment.discipline),
+            )
+            .where(UserCourseAssignment.batch_id == batch_id)
         )
-        rows = result.scalars().all()
+        people: dict = {}
+        for a in result.scalars().all():
+            if a.user is None:
+                continue
+            entry = people.setdefault(a.user.id, {"user": a.user, "courses": []})
+            if a.course:
+                entry["courses"].append(f"{a.discipline.name}: {a.course.name}" if a.discipline else a.course.name)
 
-        for i, row in enumerate(rows, 1):
-            u = row.user
-            nd = row.normalized_data or {}
-            assigned = nd.get("assigned", [])
+        def sort_key(e):
+            u = e["user"]
+            return ((u.organization.name if u.organization else "").lower(), u.full_name.lower())
+
+        for i, e in enumerate(sorted(people.values(), key=sort_key), 1):
+            u = e["user"]
             ws.append([
                 i,
-                u.full_name if u else nd.get("full_name", ""),
-                u.login if u else "",
-                nd.get("password", ""),
-                nd.get("organization", ""),
-                u.position_raw if u else nd.get("position", ""),
-                ", ".join(assigned) if isinstance(assigned, list) else str(assigned),
+                u.full_name,
+                u.personnel_number or "",
+                u.login,
+                u.plain_password or "прежний",
+                u.organization.name if u.organization else "",
+                u.position_raw or "",
+                ", ".join(sorted(e["courses"])),
             ])
 
         return wb

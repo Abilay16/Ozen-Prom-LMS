@@ -36,7 +36,7 @@
               <label class="block text-xs text-gray-500 mb-1">Поток обучения</label>
               <select v-model="form.batch_id" :disabled="!isDraft" class="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm disabled:bg-gray-50 disabled:text-gray-500">
                 <option value="">— выберите —</option>
-                <option v-for="b in batches" :key="b.id" :value="b.id">{{ b.name }}</option>
+                <option v-for="b in batches" :key="b.id" :value="b.id">{{ b.code }} · {{ b.name }}</option>
               </select>
             </div>
             <div>
@@ -259,7 +259,9 @@
             <!-- Batch info -->
             <div v-if="protocol.batch">
               <div class="text-xs text-gray-400">Поток</div>
-              <div class="font-medium text-gray-700">{{ protocol.batch.name }}</div>
+              <RouterLink :to="`/admin/batches/${protocol.batch.id}`" class="font-medium text-gray-700 hover:underline">
+                <span v-if="protocol.batch.code" class="batch-code mr-1">{{ protocol.batch.code }}</span>{{ protocol.batch.name }}
+              </RouterLink>
             </div>
 
             <hr />

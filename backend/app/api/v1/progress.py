@@ -86,7 +86,8 @@ def _filters(admin, organization_id, batch_id, status, search, date_from, date_t
     elif organization_id:
         conds.append(User.organization_id == organization_id)
     if search and search.strip():
-        conds.append(User.normalized_full_name.ilike(f"%{search.strip().lower()}%"))
+        s = search.strip()
+        conds.append(User.normalized_full_name.ilike(f"%{s.lower()}%") | (User.personnel_number == s))
     if date_from:
         conds.append(UserCourseAssignment.assigned_at >= date_from)
     if date_to:
@@ -114,6 +115,7 @@ def _assignment_out(a: UserCourseAssignment) -> dict:
         "attempts_used": sum(1 for x in (a.attempts or []) if x.status == AttemptStatus.completed),
         "discipline": {"id": str(a.discipline.id), "name": a.discipline.name} if a.discipline else None,
         "course": {"id": str(a.course.id), "name": a.course.name} if a.course else None,
+        "batch": {"id": str(a.batch.id), "code": a.batch.code, "name": a.batch.name} if a.batch else None,
     }
 
 
@@ -123,6 +125,7 @@ def _user_out(u: User) -> dict:
         "full_name": u.full_name,
         "login": u.login,
         "position_raw": u.position_raw or "",
+        "personnel_number": u.personnel_number or "",
         "organization_name": u.organization.name if u.organization else "",
     }
 
@@ -170,6 +173,7 @@ async def get_progress_by_user(
         .options(
             selectinload(UserCourseAssignment.course),
             selectinload(UserCourseAssignment.discipline),
+            selectinload(UserCourseAssignment.batch),
             selectinload(UserCourseAssignment.attempts),
         )
         .where(UserCourseAssignment.user_id.in_(user_ids), *conds)
@@ -214,6 +218,7 @@ async def get_progress(
             selectinload(UserCourseAssignment.user).selectinload(User.organization),
             selectinload(UserCourseAssignment.course),
             selectinload(UserCourseAssignment.discipline),
+            selectinload(UserCourseAssignment.batch),
             selectinload(UserCourseAssignment.attempts),
         )
         .join(UserCourseAssignment.user)

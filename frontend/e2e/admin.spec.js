@@ -98,6 +98,28 @@ test('дисциплины: в архив, новая с тем же кодом 
   guard.check()
 })
 
+test('поток: номер и название собираются сами', async ({ page }) => {
+  const guard = watchErrors(page)
+  await login(page, 'admin')
+  await page.goto('/admin/batches')
+  await page.getByRole('button', { name: '+ Новый поток' }).click()
+  const dialog = page.getByRole('dialog')
+  await dialog.locator('label').filter({ hasText: 'E2E дисциплина' }).locator('input').check()
+  await dialog.locator('#b-start').fill('2026-12-01')
+  await dialog.locator('#b-exam').fill('2026-12-03')
+  await expect(dialog.locator('#b-name')).toHaveAttribute('placeholder', /E2E дисциплина · 01\.12–03\.12\.2026/)
+  await dialog.getByRole('button', { name: 'Создать' }).click()
+  await expect(page.getByText(/Создан поток П-\d{4}/)).toBeVisible()
+  const card = page.locator('main .card').filter({ hasText: 'E2E дисциплина · 01.12–03.12.2026' }).first()
+  await expect(card.locator('.batch-code')).toHaveText(/П-\d{4}/)
+  await expect(card).toContainText('экзамен 03.12.2026')
+  // Пустой поток (без результатов) можно удалить.
+  await card.getByRole('button', { name: 'Удалить' }).click()
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Удалить' }).click()
+  await expect(page.getByText('Поток удалён')).toBeVisible()
+  guard.check()
+})
+
 test('член комиссии попадает на протоколы, без пунктов администрирования', async ({ page }) => {
   const guard = watchErrors(page)
   await login(page, 'chair')

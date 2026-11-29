@@ -22,6 +22,8 @@ export const appConfig = reactive({
   org_logo_url: '',
   public_site_enabled: true,
   practice_tests_enabled: false,
+  // false — организации (ПСП) только из справочника, без автосоздания из Excel
+  org_auto_create: true,
 })
 
 export async function loadAppConfig() {

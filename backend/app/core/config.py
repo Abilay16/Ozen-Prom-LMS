@@ -58,6 +58,10 @@ class Settings(BaseSettings):
     # Публичный сайт учебного центра (главная, «О нас»). В корпоративной
     # установке не нужен — с главной сразу на вход.
     PUBLIC_SITE_ENABLED: bool = True
+    # Импорт: незнакомую организацию из Excel создавать автоматически (ozenlms —
+    # клиентов много и они новые) или отправлять строку на проверку
+    # (корпоративная установка — фиксированный справочник ПСП).
+    ORG_AUTO_CREATE: bool = True
     # Пробный тест в кабинете: без записи результатов и трат попыток.
     PRACTICE_TESTS_ENABLED: bool = False
 
@@ -77,6 +81,7 @@ class Settings(BaseSettings):
             "org_logo_url": self.ORG_LOGO_URL,
             "public_site_enabled": self.PUBLIC_SITE_ENABLED,
             "practice_tests_enabled": self.PRACTICE_TESTS_ENABLED,
+            "org_auto_create": self.ORG_AUTO_CREATE,
         }
 
 

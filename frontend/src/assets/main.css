@@ -65,3 +65,16 @@
 @media (prefers-reduced-motion: reduce) {
   .page-fade-enter-active, .page-fade-leave-active { transition: none; }
 }
+
+/* Номер потока «П-0042» — однозначная ссылка на поток (названия повторяются). */
+.batch-code {
+  font-family: ui-monospace, 'Cascadia Mono', Consolas, monospace;
+  font-size: 0.8rem;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  padding: 0.1rem 0.45rem;
+  border-radius: 0.35rem;
+  background: #eef3fb;
+  color: #1f3a5c;
+  white-space: nowrap;
+}

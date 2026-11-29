@@ -20,7 +20,12 @@ import pandas as pd
 COLUMN_ALIASES = {
     "full_name": ["фио", "ф и о", "фамилия имя отчество", "фамилия и имя", "сотрудник", "работник"],
     "position": ["должность", "профессия", "специальность"],
-    "organization": ["организация", "предприятие", "компания", "работодатель", "место работы"],
+    # Порядок = приоритет: если в файле и «Организация» (АО), и «ПСП» —
+    # берём ПСП, сотрудник принадлежит подразделению.
+    "organization": ["псп", "структурное подразделение", "подразделение",
+                     "организация", "предприятие", "компания", "работодатель", "место работы"],
+    # «Таб. №», «Табельный номер», «Таб.номер» → после нормализации заголовка
+    "personnel_number": ["табельный номер", "табельный", "таб номер", "таб н", "таб"],
     "disciplines": ["дисциплина", "предмет", "вид обучения", "программа"],
 }
 # Раздельные колонки ФИО
@@ -42,8 +47,9 @@ def _matches(header: str, alias: str) -> bool:
 
 
 def _find(headers: list[str], aliases: list[str], exact: bool = False) -> int | None:
-    for i, h in enumerate(headers):
-        for alias in aliases:
+    # Сначала по приоритету синонима, затем слева направо.
+    for alias in aliases:
+        for i, h in enumerate(headers):
             if (h == alias) if exact else _matches(h, alias):
                 return i
     return None
@@ -119,6 +125,7 @@ class ImportParserService:
                 "full_name": full_name,
                 "position": _cell(values, col_map, "position"),
                 "organization": _cell(values, col_map, "organization"),
+                "personnel_number": _cell(values, col_map, "personnel_number"),
                 "disciplines_raw": _cell(values, col_map, "disciplines"),
                 "status": "ok",
                 "warnings": [],

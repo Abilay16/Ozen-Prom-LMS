@@ -30,7 +30,7 @@
 
         <!-- Organization -->
         <div class="mb-4 text-sm border-b border-black pb-1">
-          {{ p.organization?.name || p.batch?.name || '_______________________________________________' }}
+          {{ orgLabel || '_______________________________________________' }}
         </div>
 
         <!-- Date -->
@@ -54,7 +54,7 @@
           <span v-if="p.order_number || p.order_date">
             и в соответствии с приказом<span v-if="p.order_number"> № {{ p.order_number }}</span><span v-if="p.order_date"> от «{{ orderDay }}» {{ orderMonth }} {{ orderYear }} года</span>
           </span>
-          комиссия провела проверку знаний работников <span v-if="p.organization?.name || p.batch?.name">{{ p.organization?.name || p.batch?.name }}</span> методом
+          комиссия провела проверку знаний работников <span v-if="orgLabel">{{ orgLabel }}</span> методом
           тестирования.<br><br>
           В ходе тестирования были проверены знания работников требований промышленной безопасности в
           соответствии со следующими нормативными правовыми актами и нормативно-техническими документами:
@@ -158,7 +158,7 @@
 
         <!-- Organization -->
         <div class="mb-6 text-sm border-b border-black pb-1 min-h-[22px]">
-          {{ p.organization?.name || p.batch?.name || '' }}
+          {{ orgLabel }}
         </div>
 
         <!-- Basis text -->
@@ -370,6 +370,7 @@
 import { ref, computed, onMounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import api from '@/services/api'
+import { appConfig } from '@/services/appConfig'
 
 const route = useRoute()
 const router = useRouter()
@@ -383,6 +384,11 @@ function backToProtocol() {
   else router.replace(detail)
 }
 const p = ref(null)
+// Чьих работников проверяли. Без организации у протокола раньше бралось
+// название потока — на ozenlms потоки называют по клиенту, а в корпоративной
+// установке название потока — «БиОТ · 01.12–03.12.2026», поэтому там — сама компания.
+const orgLabel = computed(() => p.value?.organization?.name
+  || (appConfig.org_auto_create ? p.value?.batch?.name : appConfig.org_name) || '')
 const loading = ref(true)
 const error = ref('')
 

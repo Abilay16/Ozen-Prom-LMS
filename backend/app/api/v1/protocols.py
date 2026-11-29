@@ -26,6 +26,17 @@ from app.utils.name_utils import names_match
 
 router = APIRouter()
 
+
+def _has_participant_from(org_id):
+    """В протоколе есть участник из этой организации — сборные протоколы
+    (люди из разных ПСП) видны просмотру каждой из них."""
+    from sqlalchemy import exists
+    return exists().where(
+        ProtocolParticipant.protocol_id == Protocol.id,
+        ProtocolParticipant.user_id == User.id,
+        User.organization_id == org_id,
+    )
+
 # ── Pydantic schemas ─────────────────────────────────────────────────────────
 
 class CommissionMemberIn(BaseModel):
@@ -97,6 +108,8 @@ class ParticipantOut(BaseModel):
 
 class BatchShort(BaseModel):
     id: UUID
+    number: Optional[int] = None
+    code: Optional[str] = None
     name: str
     organization_id: Optional[UUID] = None
 
@@ -254,6 +267,7 @@ async def list_protocols(
         q = q.outerjoin(TrainingBatch, Protocol.batch_id == TrainingBatch.id).where(
             (Protocol.organization_id == org_id)
             | ((Protocol.organization_id.is_(None)) & (TrainingBatch.organization_id == org_id))
+            | _has_participant_from(org_id)
         )
     if search and search.strip():
         # Поиск на сервере: раньше страница искала только среди 50 загруженных.
@@ -375,7 +389,9 @@ async def get_protocol(protocol_id: UUID, db: DB, admin: CurrentAdmin):
     org_id = org_scope_id(admin)
     if org_id:
         effective_org = protocol.organization_id or (protocol.batch.organization_id if protocol.batch else None)
-        if effective_org != org_id:
+        if effective_org != org_id and not (await db.execute(
+            select(Protocol.id).where(Protocol.id == protocol_id, _has_participant_from(org_id))
+        )).first():
             raise NotFoundError("Протокол не найден")
     return protocol
 
@@ -737,22 +753,39 @@ async def import_participants_from_batch(protocol_id: UUID, db: DB, admin: Curre
     # Users already in the protocol
     existing_user_ids = {p.user_id for p in protocol.participants if p.user_id}
 
-    # Users already certified for this training type in any OTHER protocol
-    # (batches are reused across training rounds, so without this filter a
-    # re-import would pull in workers who were already examined and passed).
+    # Не тянуть тех, чья ЭТА сдача уже оформлена другим протоколом того же
+    # вида (потоки бывают переиспользованы, и повторный импорт подтянул бы
+    # уже проэкзаменованных). Раньше исключались все, кто когда-либо сдавал
+    # этот вид, — и при продлении через год работник не попадал в новый
+    # протокол и не получал новое удостоверение. Теперь «уже оформлен» —
+    # только если тот экзамен не раньше, чем человек сдал тест в этом потоке.
     already_passed_ids = set()
     if protocol.training_type_id:
+        from sqlalchemy import func as _f
+        done_rows = await db.execute(
+            select(UserCourseAssignment.user_id, _f.max(UserCourseAssignment.completed_at))
+            .where(
+                UserCourseAssignment.batch_id == protocol.batch_id,
+                UserCourseAssignment.status == AssignmentStatus.passed,
+            )
+            .group_by(UserCourseAssignment.user_id)
+        )
+        passed_on = {uid: (ts.date() if ts else None) for uid, ts in done_rows.all()}
         passed_q = await db.execute(
-            select(ProtocolParticipant.user_id)
+            select(ProtocolParticipant.user_id, Protocol.exam_date)
             .join(Protocol, Protocol.id == ProtocolParticipant.protocol_id)
             .where(
                 Protocol.training_type_id == protocol.training_type_id,
                 Protocol.id != protocol_id,
                 ProtocolParticipant.result == ParticipantResult.passed,
-                ProtocolParticipant.user_id.is_not(None),
+                ProtocolParticipant.user_id.in_(list(passed_on)),
             )
         )
-        already_passed_ids = {row[0] for row in passed_q.all()}
+        for uid, exam_date in passed_q.all():
+            done = passed_on.get(uid)
+            # Дата сдачи неизвестна (старые данные) — по-старому считаем оформленным.
+            if done is None or (exam_date and exam_date >= done):
+                already_passed_ids.add(uid)
 
     # Resolve organization name from protocol → batch → org
     org_name = None

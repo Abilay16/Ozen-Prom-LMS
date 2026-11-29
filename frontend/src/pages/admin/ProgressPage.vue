@@ -12,7 +12,7 @@
       <input
         v-model="filters.search"
         @input="debouncedLoad"
-        placeholder="Поиск по ФИО..."
+        placeholder="ФИО или таб. №"
         class="input-field max-w-xs"
       />
       <select v-model="filters.organization_id" @change="load" class="input-field max-w-xs">
@@ -21,7 +21,7 @@
       </select>
       <select v-model="filters.batch_id" @change="load" class="input-field max-w-xs">
         <option value="">Все потоки</option>
-        <option v-for="b in batches" :key="b.id" :value="b.id">{{ b.name }}</option>
+        <option v-for="b in batches" :key="b.id" :value="b.id">{{ b.code }} · {{ b.name }}</option>
       </select>
       <select v-model="filters.status" @change="load" class="input-field max-w-xs">
         <option value="">Все статусы</option>
@@ -110,6 +110,7 @@
                     <div class="training__name">
                       <div class="font-medium text-gray-900">{{ a.discipline?.name || '—' }}</div>
                       <div class="text-xs text-gray-500">{{ a.course?.name }}</div>
+                      <div v-if="a.batch" class="text-xs text-gray-400 mt-0.5"><span class="batch-code">{{ a.batch.code }}</span> {{ a.batch.name }}</div>
                     </div>
                     <span class="chip justify-self-end" :class="`chip--${a.status}`">
                       <component :is="STATUS[a.status]?.icon" :size="12" :stroke-width="2.6" />
@@ -137,6 +138,7 @@
                     <div class="training__name">
                       <div class="font-medium text-gray-900">{{ a.discipline?.name || '—' }}</div>
                       <div class="text-xs text-gray-500">{{ a.course?.name }}</div>
+                      <div v-if="a.batch" class="text-xs text-gray-400 mt-0.5"><span class="batch-code">{{ a.batch.code }}</span> {{ a.batch.name }}</div>
                     </div>
                     <span class="chip justify-self-start" :class="`chip--${a.status}`">
                       <component :is="STATUS[a.status]?.icon" :size="12" :stroke-width="2.6" />

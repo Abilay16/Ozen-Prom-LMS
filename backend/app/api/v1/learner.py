@@ -62,6 +62,7 @@ async def my_courses(db: DB, learner: CurrentLearner):
         .options(
             selectinload(UserCourseAssignment.course),
             selectinload(UserCourseAssignment.discipline),
+            selectinload(UserCourseAssignment.batch),
             selectinload(UserCourseAssignment.attempts),
         )
         .where(UserCourseAssignment.user_id == learner.id)
@@ -78,6 +79,7 @@ async def get_course_detail(assignment_id: UUID, db: DB, learner: CurrentLearner
             selectinload(UserCourseAssignment.course).selectinload(Course.materials),
             selectinload(UserCourseAssignment.course).selectinload(Course.test),
             selectinload(UserCourseAssignment.discipline),
+            selectinload(UserCourseAssignment.batch),
             selectinload(UserCourseAssignment.attempts),
         )
         .where(

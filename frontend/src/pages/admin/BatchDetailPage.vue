@@ -2,10 +2,42 @@
   <div>
     <RouterLink to="/admin/batches" class="text-blue-600 text-sm hover:underline">&larr; Назад к потокам</RouterLink>
 
-    <div class="mt-4 mb-6 flex items-center justify-between">
-      <h1 class="text-2xl font-bold">{{ batch?.name || 'Загрузка...' }}</h1>
-      <Badge v-if="batch" :variant="statusVariant(batch.status)">{{ statusLabel(batch.status) }}</Badge>
+    <div class="mt-4 mb-6 flex items-start justify-between gap-3">
+      <div class="min-w-0">
+        <div v-if="batch" class="flex items-center gap-2 mb-1">
+          <span class="batch-code">{{ batch.code }}</span>
+          <span v-if="periodLabel" class="text-sm text-gray-500">{{ periodLabel }}</span>
+        </div>
+        <h1 class="text-2xl font-bold">{{ batch?.name || 'Загрузка...' }}</h1>
+      </div>
+      <div class="flex items-center gap-3 shrink-0">
+        <button v-if="batch && canEdit" @click="openEdit" class="text-sm text-blue-600 hover:underline">Изменить</button>
+        <Badge v-if="batch" :variant="statusVariant(batch.status)">{{ statusLabel(batch.status) }}</Badge>
+      </div>
     </div>
+
+    <Modal v-model="editModal" title="Поток" max-width="max-w-md">
+      <div class="space-y-3">
+        <div>
+          <label class="text-sm font-medium text-gray-700" for="be-name">Название</label>
+          <input id="be-name" v-model="editForm.name" class="input-field mt-1" />
+        </div>
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <label class="text-sm font-medium text-gray-700" for="be-start">Начало обучения</label>
+            <input id="be-start" v-model="editForm.start_date" type="date" class="input-field mt-1" />
+          </div>
+          <div>
+            <label class="text-sm font-medium text-gray-700" for="be-exam">Экзамен</label>
+            <input id="be-exam" v-model="editForm.exam_date" type="date" class="input-field mt-1" :min="editForm.start_date || undefined" />
+          </div>
+        </div>
+      </div>
+      <template #footer>
+        <button @click="saveEdit" :disabled="savingEdit" class="btn-primary">Сохранить</button>
+        <button @click="editModal = false" class="btn-secondary">Отмена</button>
+      </template>
+    </Modal>
 
     <!-- Info: disciplines -->
     <div v-if="batch?.disciplines?.length" class="card mb-4">
@@ -45,8 +77,10 @@
     <div class="card mb-4 bg-blue-50 border border-blue-200">
       <div class="text-sm font-semibold text-blue-800 mb-1">Формат Excel-файла</div>
       <div class="text-sm text-blue-700">
-        Колонки: <strong>ФИО</strong> | <strong>Должность</strong> | <strong>Организация</strong><br/>
-        Первая строка — заголовки. Пример колонок: "ФИО", "Должность", "Организация".
+        Колонки: <strong>ФИО</strong> | <strong>Таб. №</strong> | <strong>Должность</strong> | <strong>{{ appConfig.org_auto_create ? 'Организация' : 'ПСП' }}</strong><br/>
+        Строка заголовков — в начале таблицы. Табельный № необязателен, но с ним сотрудник
+        всегда узнаётся при повторном обучении, даже если ФИО в файле написано иначе.
+        <template v-if="!appConfig.org_auto_create"><br/>ПСП должно совпадать с названием из справочника организаций (полным или кратким).</template>
       </div>
     </div>
 
@@ -61,7 +95,7 @@
           {{ uploading ? 'Загрузка...' : 'Загрузить и проверить' }}
         </button>
         <span class="text-gray-300">|</span>
-        <button @click="manualModal = true" class="btn-secondary">➕ Добавить вручную</button>
+        <button @click="manualModal = true" class="btn-secondary">+ Добавить вручную</button>
       </div>
       <p v-if="uploadError" class="mt-2 text-sm text-red-500">{{ uploadError }}</p>
     </div>
@@ -78,10 +112,20 @@
           <label class="text-sm font-medium text-gray-700">Должность</label>
           <input v-model="manualForm.position" class="input-field mt-1" placeholder="Водитель" />
         </div>
-        <div>
-          <label class="text-sm font-medium text-gray-700">Организация</label>
-          <input v-model="manualForm.organization" class="input-field mt-1" placeholder="ООО Пример" />
+        <div class="grid grid-cols-3 gap-3">
+          <div class="col-span-2">
+            <label class="text-sm font-medium text-gray-700" for="m-org">{{ appConfig.org_auto_create ? 'Организация' : 'ПСП' }}<span v-if="!appConfig.org_auto_create" class="text-red-500"> *</span></label>
+            <input id="m-org" v-model="manualForm.organization" list="m-org-list" class="input-field mt-1" placeholder="Начните вводить…" autocomplete="off" />
+            <datalist id="m-org-list">
+              <option v-for="o in organizations" :key="o.id" :value="o.name">{{ o.short_name || '' }}</option>
+            </datalist>
+          </div>
+          <div>
+            <label class="text-sm font-medium text-gray-700" for="m-pn">Таб. №</label>
+            <input id="m-pn" v-model="manualForm.personnel_number" class="input-field mt-1" inputmode="numeric" />
+          </div>
         </div>
+        <p class="text-xs text-gray-400">Если сотрудник уже есть в системе, он добавится в поток со своим прежним логином.</p>
         <div class="flex gap-3 pt-2">
           <button @click="addUserManually" :disabled="manualAdding" class="btn-primary disabled:opacity-50">
             {{ manualAdding ? 'Создаём...' : 'Добавить' }}
@@ -92,7 +136,9 @@
 
       <div v-else class="space-y-3">
         <div class="p-3 bg-green-50 border border-green-200 rounded text-sm">
-          <div class="font-semibold text-green-700 mb-2">✅ Пользователь создан</div>
+          <div class="font-semibold text-green-700 mb-2">
+            {{ manualResult.existing ? 'Сотрудник уже был в системе — добавлен в поток с прежним логином' : 'Сотрудник создан и добавлен в поток' }}
+          </div>
           <div><span class="text-gray-500">ФИО:</span> {{ manualResult.full_name }}</div>
           <div v-if="manualResult.organization"><span class="text-gray-500">Орг:</span> {{ manualResult.organization }}</div>
           <div v-if="manualResult.position"><span class="text-gray-500">Должность:</span> {{ manualResult.position }}</div>
@@ -117,7 +163,7 @@
           </button>
         </div>
         <div class="flex gap-3">
-          <button @click="manualForm = { full_name: '', position: '', organization: '' }; manualResult = null" class="btn-secondary">Добавить ещё одного</button>
+          <button @click="manualForm = emptyManual(manualForm.organization); manualResult = null" class="btn-secondary">Добавить ещё одного</button>
           <button @click="manualModal = false; manualResult = null" class="btn-primary">Готово</button>
         </div>
       </div>
@@ -155,8 +201,9 @@
             <tr class="text-left text-gray-500 text-xs uppercase">
               <th class="py-1 pr-4">№</th>
               <th class="py-1 pr-4">ФИО</th>
+              <th class="py-1 pr-4">Таб. №</th>
               <th class="py-1 pr-4">Должность</th>
-              <th class="py-1 pr-4">Организация</th>
+              <th class="py-1 pr-4">{{ appConfig.org_auto_create ? 'Организация' : 'ПСП' }}</th>
               <th class="py-1">Примечание</th>
             </tr>
           </thead>
@@ -164,6 +211,7 @@
             <tr v-for="row in filteredRows" :key="row.row_number" class="border-t text-gray-700">
               <td class="py-1 pr-4 text-gray-400">{{ row.row_number }}</td>
               <td class="py-1 pr-4">{{ row.full_name || '' }}</td>
+              <td class="py-1 pr-4 tabular-nums">{{ row.personnel_number || '' }}</td>
               <td class="py-1 pr-4">{{ row.position || '' }}</td>
               <td class="py-1 pr-4">{{ row.organization || '' }}</td>
               <td class="py-1 text-xs text-yellow-600">{{ row.warnings?.join(', ') || '' }}</td>
@@ -193,16 +241,25 @@
         </div>
         <div class="p-2 bg-blue-50 rounded">
           <div class="font-bold text-blue-600 text-lg">{{ result.summary?.duplicates }}</div>
-          <div class="text-gray-500 text-xs">Дубликатов</div>
+          <div class="text-gray-500 text-xs">Уже были в системе</div>
         </div>
         <div class="p-2 bg-yellow-50 rounded">
           <div class="font-bold text-yellow-600 text-lg">{{ result.summary?.manual_review }}</div>
-          <div class="text-gray-500 text-xs">Без курса</div>
+          <div class="text-gray-500 text-xs">Требуют внимания</div>
         </div>
         <div class="p-2 bg-red-50 rounded">
           <div class="font-bold text-red-600 text-lg">{{ result.summary?.errors }}</div>
           <div class="text-gray-500 text-xs">Ошибок</div>
         </div>
+      </div>
+
+      <div v-if="result.problems?.length" class="mb-4 p-3 bg-yellow-50 border border-yellow-200 rounded text-sm">
+        <div class="font-semibold text-yellow-800 mb-1">Требуют внимания ({{ result.problems.length }})</div>
+        <ul class="space-y-0.5 text-yellow-900">
+          <li v-for="p in result.problems" :key="p.row">
+            <span class="text-yellow-700">стр. {{ p.row }}</span> · {{ p.full_name || 'без ФИО' }} — {{ p.reason }}
+          </li>
+        </ul>
       </div>
 
       <div class="overflow-x-auto">
@@ -219,7 +276,10 @@
           </thead>
           <tbody>
             <tr v-for="c in result.credentials" :key="c.num" class="border-t">
-              <td class="px-3 py-2">{{ c.full_name }}</td>
+              <td class="px-3 py-2">
+                {{ c.full_name }}
+                <span v-if="c.existing" class="ml-1 text-xs px-1.5 py-0.5 rounded bg-blue-50 text-blue-600 whitespace-nowrap">уже был</span>
+              </td>
               <td class="px-3 py-2 text-gray-500">{{ c.organization }}</td>
               <td class="px-3 py-2 text-gray-500">{{ c.position }}</td>
               <td class="px-3 py-2 font-mono font-semibold text-blue-700">{{ c.login }}</td>
@@ -233,9 +293,10 @@
   </div>
 </template>
 <script setup>
-import { ref, computed, onMounted } from 'vue'
+import { ref, computed, watch, onMounted } from 'vue'
 import { RouterLink, useRoute } from 'vue-router'
 import api from '@/services/api'
+import { appConfig } from '@/services/appConfig'
 import { useToast, apiErrorMessage } from '@/composables/useToast'
 import Modal from '@/components/Modal.vue'
 import Badge from '@/components/Badge.vue'
@@ -277,8 +338,51 @@ const result = ref(null)
 const manualModal = ref(false)
 const manualAdding = ref(false)
 const manualResult = ref(null)
-const manualForm = ref({ full_name: '', position: '', organization: '' })
+// ПСП запоминается для «Добавить ещё одного» — обычно добавляют подряд из одного.
+const emptyManual = (organization = '') => ({ full_name: '', position: '', organization, personnel_number: '' })
+const manualForm = ref(emptyManual())
 const rematching = ref(false)
+const organizations = ref([])
+
+watch(manualModal, async open => {
+  if (open && !organizations.value.length) {
+    try { organizations.value = (await api.get('/admin/organizations')).data.filter(o => o.is_active !== false) } catch {}
+  }
+})
+
+// Шапка: даты и правка потока
+const dmy = iso => (iso || '').split('-').reverse().join('.')
+const periodLabel = computed(() => {
+  const s = batch.value?.start_date, e = batch.value?.exam_date
+  if (s && e && s !== e) return `обучение ${dmy(s).slice(0, 5)}–${dmy(e)} · экзамен ${dmy(e)}`
+  if (e) return `экзамен ${dmy(e)}`
+  if (s) return `с ${dmy(s)}`
+  return ''
+})
+const editModal = ref(false)
+const savingEdit = ref(false)
+const editForm = ref({ name: '', start_date: '', exam_date: '' })
+function openEdit() {
+  editForm.value = { name: batch.value.name, start_date: batch.value.start_date || '', exam_date: batch.value.exam_date || '' }
+  editModal.value = true
+}
+async function saveEdit() {
+  savingEdit.value = true
+  try {
+    await api.patch(`/admin/batches/${batchId}`, {
+      name: editForm.value.name,
+      start_date: editForm.value.start_date || null,
+      exam_date: editForm.value.exam_date || null,
+    })
+    batch.value = (await api.get(`/admin/batches/${batchId}`)).data
+    editModal.value = false
+    toast.success('Сохранено')
+  } catch (e) {
+    toast.error(apiErrorMessage(e))
+  } finally {
+    savingEdit.value = false
+  }
+}
 
 async function rematchCourses() {
   if (!manualResult.value?.user_id) return

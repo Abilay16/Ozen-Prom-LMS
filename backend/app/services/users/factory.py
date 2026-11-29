@@ -51,6 +51,7 @@ class UserFactoryService:
         organization_id=None,
         position_raw: str = None,
         batch_id=None,
+        personnel_number: str | None = None,
     ) -> tuple[User, str]:
         """
         Creates user, returns (user, plain_password).
@@ -67,6 +68,8 @@ class UserFactoryService:
             organization_id=organization_id,
             position_raw=position_raw,
             batch_id=batch_id,
+            # Номер без организации не уникален — не храним.
+            personnel_number=personnel_number if organization_id else None,
         )
         self.db.add(user)
         await self.db.flush()
