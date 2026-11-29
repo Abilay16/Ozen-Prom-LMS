@@ -86,7 +86,7 @@ async def test_cannot_delete_course_with_assignments(http, db):
 
     resp = await http.delete(f"/api/v1/admin/courses/{course.id}", headers=auth(token))
     assert resp.status_code == 409, resp.text
-    assert "Активен" in resp.json()["detail"]
+    assert "архив" in resp.json()["detail"]
 
 
 async def test_delete_unassigned_course_removes_material_files(http, db, monkeypatch, tmp_path):

@@ -3,8 +3,8 @@
     <header class="topbar">
       <div class="topbar__inner">
         <RouterLink to="/my/courses" class="brand" aria-label="На главную кабинета">
-          <span class="brand__mark"><ShieldCheck :size="18" :stroke-width="2.2" /></span>
-          <span class="brand__name">Özen-Prom</span>
+          <BrandMark :size="30" icon-class="brand__mark" />
+          <span class="brand__name">{{ appConfig.org_brand }}</span>
         </RouterLink>
 
         <!-- Навигация: на компьютере — в шапке -->
@@ -47,7 +47,9 @@
 <script setup>
 import { computed } from 'vue'
 import { RouterLink, RouterView, useRoute, useRouter } from 'vue-router'
-import { BookOpen, Award, LogOut, ShieldCheck } from 'lucide-vue-next'
+import { BookOpen, Award, LogOut } from 'lucide-vue-next'
+import { appConfig } from '@/services/appConfig'
+import BrandMark from '@/components/BrandMark.vue'
 
 const route = useRoute()
 const router = useRouter()
@@ -59,7 +61,7 @@ const nav = [
 ]
 
 const isActive = item => item.match.some(p => route.path.startsWith(p))
-const showTabs = computed(() => !route.path.startsWith('/my/test/'))
+const showTabs = computed(() => !route.path.startsWith('/my/test/') && !route.path.startsWith('/my/practice/'))
 
 // «Тестов Тест Тестович» → «Тестов Т. Т.»; инициалы для кружка — «ТТ»
 const parts = fullName.split(/\s+/).filter(Boolean)
@@ -104,9 +106,7 @@ function handleLogout() {
   text-decoration: none;
   flex-shrink: 0;
 }
-.brand__mark {
-  width: 1.9rem;
-  height: 1.9rem;
+.brand :deep(.brand__mark) {
   border-radius: 0.55rem;
   display: grid;
   place-items: center;

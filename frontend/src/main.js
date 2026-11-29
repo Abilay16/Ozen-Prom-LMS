@@ -2,6 +2,7 @@ import { createApp } from 'vue'
 import { createPinia } from 'pinia'
 import App from './App.vue'
 import router from './router'
+import { loadAppConfig } from './services/appConfig'
 // Шрифты — со своего сервера: без лишних подключений к Google и работают
 // в закрытой сети (корпоративная версия).
 import '@fontsource-variable/inter/wght.css'
@@ -26,5 +27,9 @@ router.beforeEach((to, from, next) => {
   next()
 })
 
-app.use(router)
-app.mount('#app')
+// Название, реквизиты и функции установки нужны уже первой странице
+// (и правилам роутера), поэтому монтируем после их загрузки.
+loadAppConfig().then(() => {
+  app.use(router)
+  app.mount('#app')
+})

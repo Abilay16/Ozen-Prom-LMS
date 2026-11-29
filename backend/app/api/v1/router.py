@@ -4,6 +4,14 @@ from app.api.v1 import auth, users, organizations, batches, courses, materials, 
 
 api_router = APIRouter()
 
+
+@api_router.get("/public/config", tags=["Public"])
+async def public_config():
+    """Брендинг и включённые функции этой установки — без авторизации."""
+    from app.core.config import settings
+    return settings.public_config()
+
+
 api_router.include_router(auth.router, prefix="/auth", tags=["Auth"])
 api_router.include_router(users.router, prefix="/admin/users", tags=["Admin — Users"])
 api_router.include_router(users.public_router, prefix="/users", tags=["Public"])

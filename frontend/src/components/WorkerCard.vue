@@ -6,6 +6,8 @@
     <div ref="cardEl" class="worker-card" :style="{ transform: `scale(${scale})` }">
       <img :src="bgUrl" class="bg" alt="" draggable="false" />
 
+      <div class="org" :style="{ fontSize: `${fit(appConfig.org_name, 62, 26)}px` }">{{ appConfig.org_name }}</div>
+
       <img v-if="photoUrl && photoOk" :src="photoUrl" class="photo" alt="" @error="photoOk = false" />
 
       <div class="line line--1" :style="{ fontSize: `${fit(nameLine1, 46, 18)}px` }">{{ nameLine1 }}</div>
@@ -21,6 +23,7 @@
 import '@fontsource-variable/manrope/wght.css'
 import { ref, computed, onMounted, onBeforeUnmount } from 'vue'
 import bgUrl from '@/assets/cards/worker-card-bg.jpg'
+import { appConfig } from '@/services/appConfig'
 
 const props = defineProps({
   fullName: { type: String, default: '' },
@@ -78,6 +81,18 @@ onBeforeUnmount(() => ro?.disconnect())
   color: #0b2a5b;
 }
 .bg { position: absolute; inset: 0; width: 100%; height: 100%; user-select: none; }
+
+/* Название организации под «1КАРТА»: в макете с x=68, базовая линия ≈236 px */
+.org {
+  position: absolute;
+  left: 66px;
+  bottom: calc(996px - 243px);
+  max-width: 1000px;
+  white-space: nowrap;
+  line-height: 1;
+  font-weight: 700;
+  letter-spacing: -0.005em;
+}
 
 .photo {
   position: absolute;

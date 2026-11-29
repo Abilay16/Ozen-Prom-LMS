@@ -103,6 +103,13 @@
           {{ starting ? 'Запускаем…' : (completedAttempts ? 'Пройти тест ещё раз' : 'Начать тест') }}
         </button>
       </template>
+
+      <div v-if="appConfig.practice_tests_enabled && assignment.course?.test" class="practice">
+        <RouterLink :to="`/my/practice/${assignment.id}`" class="practice-btn">
+          <FlaskConical :size="18" :stroke-width="2.1" /> Пробный тест
+        </RouterLink>
+        <span class="practice__hint">Без оценки и без траты попыток — чтобы подготовиться.</span>
+      </div>
     </section>
 
     <!-- ========== FULLSCREEN MATERIAL VIEWER ========== -->
@@ -235,8 +242,9 @@ import api from '@/services/api'
 import PdfViewer from '@/components/PdfViewer.vue'
 import {
   ChevronLeft, ChevronRight, Circle, CircleCheck, CircleX, Clock, Download, ExternalLink,
-  FileText, Image as ImageIcon, Link2, Loader2, Paperclip, PlayCircle, Video, X,
+  FileText, FlaskConical, Image as ImageIcon, Link2, Loader2, Paperclip, PlayCircle, Video, X,
 } from 'lucide-vue-next'
+import { appConfig } from '@/services/appConfig'
 import { useToast, apiErrorMessage } from '@/composables/useToast'
 
 const toast = useToast()
@@ -563,6 +571,21 @@ async function downloadMaterial(mat) {
 .start-btn:hover:not(:disabled) { background: #1d4ed8; box-shadow: 0 6px 16px -8px rgba(37, 99, 235, 0.7); }
 .start-btn:disabled { opacity: 0.6; }
 @media (min-width: 640px) { .start-btn { width: auto; min-width: 14rem; } }
+
+.practice {
+  margin-top: 1rem; padding-top: 1rem; border-top: 1px dashed #e3e7ee;
+  display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 0.9rem;
+}
+.practice-btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: 0.45rem;
+  padding: 0.7rem 1.1rem; border-radius: 0.75rem;
+  border: 1.5px solid #6d4bd8; color: #4c2a9e; background: #fff;
+  font-weight: 650; text-decoration: none;
+}
+.practice-btn:hover { background: #f5f1ff; }
+.practice-btn:focus-visible { outline: 2px solid #6d4bd8; outline-offset: 2px; }
+.practice__hint { font-size: 0.8rem; color: #6b7280; }
+@media (max-width: 639px) { .practice-btn { width: 100%; } }
 
 .outcome { display: flex; gap: 0.75rem; align-items: flex-start; border-radius: 0.75rem; padding: 0.85rem 1rem; }
 .outcome--ok { background: #e7f6ee; color: #11683f; }

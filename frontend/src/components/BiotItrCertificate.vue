@@ -8,6 +8,13 @@
     <div class="biot-cert" :style="{ transform: `scale(${scale})` }">
       <img :src="bgUrl" class="bg" alt="" draggable="false" />
 
+      <!-- Реквизиты организации — из настроек установки -->
+      <div class="org org--kz"><div v-for="(l, i) in orgKz" :key="i">{{ l }}</div></div>
+      <div class="org org--ru"><div v-for="(l, i) in orgRu" :key="i">{{ l }}</div></div>
+      <div class="signer-title">{{ appConfig.cert_signer_title }}</div>
+      <div class="signer-name">{{ appConfig.cert_signer_name }}</div>
+      <div class="city">қала / город {{ appConfig.org_city }}</div>
+
       <!-- ФИО -->
       <div class="name" :style="{ fontSize: nameFontSize }">{{ cert.full_name }}</div>
 
@@ -62,9 +69,17 @@ import '@fontsource/lora/latin-400-italic.css'
 import '@fontsource/noto-sans/cyrillic-400.css'
 import '@fontsource/noto-sans/cyrillic-ext-400.css'
 import '@fontsource/noto-sans/latin-400.css'
+import '@fontsource/noto-sans/cyrillic-700.css'
+import '@fontsource/noto-sans/cyrillic-ext-700.css'
+import '@fontsource/noto-sans/latin-700.css'
 import { ref, computed, onMounted, onBeforeUnmount } from 'vue'
 import SignatureStamp from '@/components/SignatureStamp.vue'
+import { appConfig } from '@/services/appConfig'
 import bgUrl from '@/assets/certificates/biot-itr-bg.jpg'
+
+const lines = s => (s || '').split(/\||\n/).map(l => l.trim()).filter(Boolean)
+const orgKz = computed(() => lines(appConfig.org_full_name_kz))
+const orgRu = computed(() => lines(appConfig.org_full_name_ru))
 
 const props = defineProps({
   cert: { type: Object, required: true },
@@ -162,6 +177,46 @@ onBeforeUnmount(() => {
   width: 100%;
   height: 100%;
   user-select: none;
+}
+
+/* Реквизиты: координаты сняты с исходного макета (центры блоков
+   214.8pt и 590.9pt, строки через 20.8pt). */
+.org {
+  position: absolute;
+  top: 73.6pt;
+  width: 290pt;
+  text-align: center;
+  font-family: 'Lora', Georgia, 'Times New Roman', serif;
+  font-style: italic;
+  font-size: 17pt;
+  line-height: 22pt;
+  white-space: nowrap;
+}
+.org--kz { left: calc(214.8pt - 145pt); }
+.org--ru { left: calc(590.9pt - 145pt); }
+
+.signer-title, .signer-name {
+  position: absolute;
+  top: 410.6pt;
+  font-family: 'Lora', Georgia, 'Times New Roman', serif;
+  font-size: 13.5pt;
+  line-height: 20pt;
+  white-space: nowrap;
+  letter-spacing: 0.02em;
+}
+.signer-title { left: 78pt; }
+.signer-name { left: 598pt; top: 410.6pt; font-size: 15.2pt; }
+
+.city {
+  position: absolute;
+  right: calc(842.25pt - 710pt);
+  top: 485.4pt;
+  font-family: 'Noto Sans', 'Segoe UI', Arial, sans-serif;
+  font-weight: 700;
+  font-size: 13.3pt;
+  line-height: 18pt;
+  white-space: nowrap;
+  letter-spacing: 0.03em;
 }
 
 .name {

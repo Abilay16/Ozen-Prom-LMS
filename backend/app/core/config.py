@@ -32,6 +32,53 @@ class Settings(BaseSettings):
     ENVIRONMENT: str = "development"
     DEBUG: bool = True
 
+    # ─── Брендинг установки ──────────────────────────────────────────────
+    # По умолчанию — ozenlms.kz (учебный центр «Озен-Пром»). Корпоративная
+    # установка переопределяет их в своём .env. Отдаются фронту через
+    # GET /api/v1/public/config, поэтому сюда — только то, что не секретно.
+    ORG_SHORT_NAME: str = "Озен-Пром"
+    # Знак в шапке кабинетов и на странице входа.
+    ORG_BRAND: str = "Özen-Prom"
+    ORG_NAME: str = 'ТОО "Озен-Пром"'
+    # Полные наименования для шапки сертификата (на двух языках);
+    # «|» — перенос строки.
+    ORG_FULL_NAME_KZ: str = "“Озен-Пром”|жауапкершілігі шектеулі|серіктестігі"
+    ORG_FULL_NAME_RU: str = "Товарищество с ограниченной|ответственностью|“Озен-Пром”"
+    # «Наименование учебной организации/центра» в удостоверении ПромБез.
+    ORG_TRAINING_CENTER: str = "Озен-Пром ЛМС"
+    ORG_TAGLINE: str ="Учебный центр по охране труда и промышленной безопасности"
+    ORG_CITY: str = "Жанаозен"
+    # Кто подписывает сертификат (печатается под линией подписи).
+    CERT_SIGNER_TITLE: str = "Оқу орнының басшысы/Руководитель учебного центра"
+    CERT_SIGNER_NAME: str = "Аяпбергенов А.А"
+    # Адрес, который печатается под QR и в подвале удостоверений.
+    PUBLIC_BASE_URL: str = "https://ozenlms.kz"
+    # Логотип (необязательно): путь от корня сайта, напр. /public/branding/logo.png
+    ORG_LOGO_URL: str = ""
+    # Публичный сайт учебного центра (главная, «О нас»). В корпоративной
+    # установке не нужен — с главной сразу на вход.
+    PUBLIC_SITE_ENABLED: bool = True
+    # Пробный тест в кабинете: без записи результатов и трат попыток.
+    PRACTICE_TESTS_ENABLED: bool = False
+
+    def public_config(self) -> dict:
+        return {
+            "org_short_name": self.ORG_SHORT_NAME,
+            "org_brand": self.ORG_BRAND,
+            "org_name": self.ORG_NAME,
+            "org_full_name_kz": self.ORG_FULL_NAME_KZ,
+            "org_full_name_ru": self.ORG_FULL_NAME_RU,
+            "org_training_center": self.ORG_TRAINING_CENTER,
+            "org_tagline": self.ORG_TAGLINE,
+            "org_city": self.ORG_CITY,
+            "cert_signer_title": self.CERT_SIGNER_TITLE,
+            "cert_signer_name": self.CERT_SIGNER_NAME,
+            "public_base_url": self.PUBLIC_BASE_URL.rstrip("/"),
+            "org_logo_url": self.ORG_LOGO_URL,
+            "public_site_enabled": self.PUBLIC_SITE_ENABLED,
+            "practice_tests_enabled": self.PRACTICE_TESTS_ENABLED,
+        }
+
 
 settings = Settings()
 

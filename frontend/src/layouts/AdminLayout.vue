@@ -4,8 +4,8 @@
          so the logo/footer never scroll away with the page content. -->
     <aside class="w-64 bg-brand-dark text-white shrink-0 hidden md:flex md:flex-col h-screen">
       <div class="h-16 flex items-center gap-2.5 px-5 border-b border-white/10 shrink-0">
-        <span class="w-8 h-8 rounded-lg grid place-items-center bg-white/10 text-amber-400"><ShieldCheck :size="18" :stroke-width="2.2" /></span>
-        <span class="font-bold text-[1.05rem] tracking-tight">Özen-Prom <span class="font-medium text-white/60">Admin</span></span>
+        <BrandMark :size="32" icon-class="rounded-lg grid place-items-center bg-white/10 text-amber-400" />
+        <span class="font-bold text-[1.05rem] tracking-tight truncate">{{ appConfig.org_brand }} <span class="font-medium text-white/60">Admin</span></span>
       </div>
       <nav class="p-3 flex-1 overflow-y-auto" aria-label="Разделы админки">
         <div v-for="(group, gi) in menu" :key="gi" class="space-y-0.5" :class="{ 'mt-2 pt-2 border-t border-white/10': gi > 0 }">
@@ -36,7 +36,7 @@
         <div class="absolute inset-0 bg-black/50" @click="sidebarOpen = false"/>
         <aside class="absolute left-0 top-0 bottom-0 w-72 max-w-[85vw] bg-brand-dark text-white flex flex-col">
           <div class="h-14 flex items-center justify-between px-4 border-b border-white/10">
-            <span class="font-bold">Özen-Prom <span class="font-medium text-white/60">Admin</span></span>
+            <span class="font-bold truncate">{{ appConfig.org_brand }} <span class="font-medium text-white/60">Admin</span></span>
             <button @click="sidebarOpen = false" class="w-9 h-9 grid place-items-center rounded-lg text-gray-300 hover:text-white hover:bg-white/10" aria-label="Закрыть меню">
               <X :size="20" />
             </button>
@@ -70,7 +70,7 @@
         <button @click="sidebarOpen = true" class="w-10 h-10 grid place-items-center rounded-lg text-gray-700 hover:bg-gray-100" aria-label="Открыть меню">
           <Menu :size="22" />
         </button>
-        <span class="font-semibold text-brand-dark">Özen-Prom Admin</span>
+        <span class="font-semibold text-brand-dark truncate">{{ appConfig.org_brand }} Admin</span>
         <button @click="handleLogout" class="w-10 h-10 grid place-items-center rounded-lg text-gray-500 hover:bg-red-50 hover:text-red-600" aria-label="Выйти">
           <LogOut :size="19" />
         </button>
@@ -92,9 +92,11 @@ import { ref, computed, watch } from 'vue'
 import { RouterView, RouterLink, useRouter, useRoute } from 'vue-router'
 import {
   Award, BookOpen, ClipboardList, Download, FolderOpen, LayoutDashboard, LogOut, Menu,
-  ShieldCheck, Stethoscope, Tags, TrendingUp, UserCheck, Users, X,
+  Stethoscope, Tags, TrendingUp, UserCheck, Users, X,
 } from 'lucide-vue-next'
 import { useRole } from '@/composables/useRole'
+import { appConfig } from '@/services/appConfig'
+import BrandMark from '@/components/BrandMark.vue'
 
 const router = useRouter()
 const route = useRoute()

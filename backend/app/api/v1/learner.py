@@ -159,6 +159,87 @@ class SubmitAnswers(BaseModel):
     answers: List[dict]  # [{"question_id": "...", "option_id": "..."}]
 
 
+# ─── Пробный тест ────────────────────────────────────────────────────────
+# Те же вопросы, что в настоящем тесте курса, но ничего не пишется в базу:
+# попытки не тратятся, статус курса и протоколы не меняются. Включается
+# настройкой PRACTICE_TESTS_ENABLED (корпоративная установка).
+
+async def _practice_test(db, assignment_id: UUID, learner_id: UUID) -> Test:
+    from app.core.config import settings
+    if not settings.PRACTICE_TESTS_ENABLED:
+        raise ForbiddenError("Пробный тест не включён")
+    assignment = (await db.execute(
+        select(UserCourseAssignment)
+        .options(selectinload(UserCourseAssignment.course).selectinload(Course.test))
+        .where(UserCourseAssignment.id == assignment_id, UserCourseAssignment.user_id == learner_id)
+    )).scalar_one_or_none()
+    if not assignment:
+        raise NotFoundError("Назначение не найдено")
+    if not assignment.course or not assignment.course.test:
+        raise NotFoundError("Для этого курса нет теста")
+    return (await db.execute(
+        select(Test)
+        .options(selectinload(Test.questions).selectinload(TestQuestion.options))
+        .where(Test.id == assignment.course.test.id)
+    )).scalar_one()
+
+
+@router.get("/me/courses/{assignment_id}/practice")
+async def practice_questions(assignment_id: UUID, db: DB, learner: CurrentLearner):
+    import random
+    test = await _practice_test(db, assignment_id, learner.id)
+    questions = list(test.questions)
+    random.shuffle(questions)
+    return {
+        "time_limit_minutes": test.time_limit_minutes,
+        "pass_score": test.pass_score,
+        "questions": [
+            {
+                "id": str(q.id),
+                "text": q.text,
+                "options": [{"id": str(o.id), "text": o.text} for o in random.sample(list(q.options), len(q.options))],
+            }
+            for q in questions
+        ],
+    }
+
+
+@router.post("/me/courses/{assignment_id}/practice/check")
+async def practice_check(assignment_id: UUID, body: SubmitAnswers, db: DB, learner: CurrentLearner):
+    test = await _practice_test(db, assignment_id, learner.id)
+    chosen: dict[str, str] = {}
+    for a in body.answers:
+        qid, oid = str(a.get("question_id") or ""), a.get("option_id")
+        if qid and qid not in chosen:
+            chosen[qid] = str(oid) if oid else None
+
+    review, correct = [], 0
+    for q in test.questions:
+        right = [str(o.id) for o in q.options if o.is_correct]
+        sel = chosen.get(str(q.id))
+        valid = sel in {str(o.id) for o in q.options}
+        ok = bool(valid and sel in right)
+        correct += ok
+        review.append({
+            "question_id": str(q.id),
+            "selected_option_id": sel if valid else None,
+            "is_correct": ok,
+            # Правильные ответы — только если админ разрешил их показывать.
+            "correct_option_ids": right if test.show_correct_answers else [],
+        })
+    total = len(test.questions)
+    percent = round(correct / total * 100) if total else 0
+    return {
+        "score": correct,
+        "max_score": total,
+        "score_percent": percent,
+        "pass_score": test.pass_score,
+        "passed": percent >= test.pass_score,
+        "show_correct_answers": bool(test.show_correct_answers),
+        "review": review,
+    }
+
+
 @router.post("/me/tests/{attempt_id}/submit")
 async def submit_test(attempt_id: UUID, body: SubmitAnswers, db: DB, learner: CurrentLearner):
     from app.services.tests.engine import TestEngineService

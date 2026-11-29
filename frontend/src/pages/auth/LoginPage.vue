@@ -4,7 +4,10 @@
     <aside class="brand-panel">
       <div class="brand-pattern" aria-hidden="true"></div>
       <div class="brand-content">
-        <div class="brand-mark">
+        <div v-if="appConfig.org_logo_url" class="brand-logo">
+          <img :src="appConfig.org_logo_url" :alt="appConfig.org_short_name" />
+        </div>
+        <div v-else class="brand-mark">
           <svg viewBox="0 0 48 48" fill="none" xmlns="http://www.w3.org/2000/svg">
             <path d="M24 3 L43 10 V23 C43 34 35 41.5 24 45 C13 41.5 5 34 5 23 V10 Z"
                   fill="rgba(255,255,255,0.08)" stroke="#F59E0B" stroke-width="1.6" />
@@ -12,8 +15,8 @@
                   stroke-linecap="round" stroke-linejoin="round" />
           </svg>
         </div>
-        <h1 class="brand-title">Özen&#8209;Prom</h1>
-        <p class="brand-subtitle">Учебный центр по охране труда и промышленной безопасности</p>
+        <h1 class="brand-title">{{ appConfig.org_brand.replace(/-/g, '‑') }}</h1>
+        <p class="brand-subtitle">{{ appConfig.org_tagline }}</p>
 
         <ul class="brand-facts">
           <li>
@@ -86,7 +89,7 @@
           </button>
         </form>
 
-        <RouterLink to="/" class="back-link">
+        <RouterLink v-if="appConfig.public_site_enabled" to="/" class="back-link">
           <svg viewBox="0 0 20 20" fill="none"><path d="M12.5 4 6.5 10l6 6" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
           На главную
         </RouterLink>
@@ -100,6 +103,7 @@ import '@fontsource-variable/manrope/wght.css'
 import { ref } from 'vue'
 import { RouterLink } from 'vue-router'
 import { useAuthStore } from '@/stores/auth'
+import { appConfig } from '@/services/appConfig'
 
 const auth = useAuthStore()
 
@@ -169,6 +173,12 @@ async function handleLogin() {
 }
 
 .brand-mark svg { width: 46px; height: 46px; }
+.brand-logo {
+  display: inline-grid; place-items: center;
+  height: 72px; padding: 8px 14px; margin-bottom: 0.5rem;
+  background: #fff; border-radius: 14px;
+}
+.brand-logo img { max-height: 56px; max-width: 220px; object-fit: contain; }
 
 .brand-title {
   font-family: 'Manrope Variable', 'Manrope', 'Inter Variable', system-ui, sans-serif;

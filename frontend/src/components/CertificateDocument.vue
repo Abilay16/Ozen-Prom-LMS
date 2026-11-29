@@ -71,7 +71,7 @@
             <!-- Learning org -->
             <div style="margin-top:12px; border-top:1px solid #aaa; padding-top:6px;">
               <div style="font-size:9pt; border-bottom:1px solid #aaa; min-height:18px; padding-bottom:2px;">
-                Озен-Пром ЛМС
+                {{ appConfig.org_training_center }}
               </div>
               <div style="font-size:8pt; color:#555;">(оқыту ұйымы/орталығының атауы / наименование учебной организации/центра)</div>
             </div>
@@ -156,7 +156,7 @@
 
             <!-- Org name (the training center that issued it, not the worker's employer — that's "Место работы" below) -->
             <div style="min-height:40px; border-bottom:1px solid #333; padding-bottom:4px; margin-bottom:2px; font-size:10pt;">
-              ТОО "Озен-Пром"
+              {{ appConfig.org_name }}
             </div>
             <div style="font-size:8pt; color:#555; margin-bottom:14px; text-align:center;">(полное наименование организации)</div>
 
@@ -412,6 +412,7 @@ import { computed } from 'vue'
 import SignatureStamp from '@/components/SignatureStamp.vue'
 import BiotItrCertificate from '@/components/BiotItrCertificate.vue'
 import { isBiotItrCertificate } from '@/utils/certKind'
+import { appConfig } from '@/services/appConfig'
 
 const props = defineProps({
   cert: { type: Object, required: true },

@@ -50,6 +50,7 @@ import CertificateDocument from '@/components/CertificateDocument.vue'
 import { ChevronLeft, Download, Printer } from 'lucide-vue-next'
 import { isBiotItrCertificate } from '@/utils/certKind'
 import { downloadBiotCertificatePdf } from '@/utils/certificatePdf'
+import { appConfig, verifyUrl as verifyUrlFor } from '@/services/appConfig'
 
 const route = useRoute()
 const router = useRouter()
@@ -65,9 +66,7 @@ const saveError = ref('')
 const isPrintMode = computed(() => route.meta?.printMode === true)
 const isBiot = computed(() => !!cert.value && isBiotItrCertificate(cert.value))
 
-const verifyUrl = computed(() =>
-  `ozenlms.kz/verify/${cert.value?.id ?? ''}`
-)
+const verifyUrl = computed(() => verifyUrlFor(cert.value?.id))
 
 onMounted(async () => {
   try {
@@ -81,7 +80,7 @@ onMounted(async () => {
 
     // Generate QR code pointing to the verify page
     try {
-      const verifyLink = `${window.location.origin}/verify/${res.data.id}`
+      const verifyLink = `${appConfig.public_base_url}/verify/${res.data.id}`
       qrDataUrl.value = await QRCode.toDataURL(verifyLink, {
         width: 80, margin: 1,
         color: { dark: '#1a3a5c', light: '#ffffff' },

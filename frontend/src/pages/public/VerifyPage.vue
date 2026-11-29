@@ -62,6 +62,7 @@ import api from '@/services/api'
 import CertificateDocument from '@/components/CertificateDocument.vue'
 import { CircleCheck, CircleX, TriangleAlert } from 'lucide-vue-next'
 import { isBiotItrCertificate } from '@/utils/certKind'
+import { appConfig, verifyUrl as verifyUrlFor } from '@/services/appConfig'
 
 const route = useRoute()
 const cert = ref(null)
@@ -73,9 +74,7 @@ const docWord = computed(() => isBiotItrCertificate(cert.value)
   ? { ok: 'Сертификат действителен', soon: 'Сертификат скоро истекает', expired: 'Срок действия сертификата истёк' }
   : { ok: 'Удостоверение действительно', soon: 'Удостоверение скоро истекает', expired: 'Срок действия удостоверения истёк' })
 
-const verifyUrl = computed(() =>
-  `ozenlms.kz/verify/${cert.value?.id ?? ''}`
-)
+const verifyUrl = computed(() => verifyUrlFor(cert.value?.id))
 
 onMounted(async () => {
   try {
@@ -83,7 +82,7 @@ onMounted(async () => {
     cert.value = res.data
 
     try {
-      const verifyLink = `${window.location.origin}/verify/${res.data.id}`
+      const verifyLink = `${appConfig.public_base_url}/verify/${res.data.id}`
       qrDataUrl.value = await QRCode.toDataURL(verifyLink, {
         width: 80, margin: 1,
         color: { dark: '#1a3a5c', light: '#ffffff' },

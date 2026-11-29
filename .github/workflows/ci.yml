@@ -85,6 +85,8 @@ jobs:
       SECRET_KEY: ci-only-secret-key-not-used-anywhere-else-123456
       STORAGE_LOCAL_PATH: /tmp/ozen-storage
       DEBUG: 'false'
+      # Пробный тест (корпоративная функция) — включаем, чтобы e2e его проверял.
+      PRACTICE_TESTS_ENABLED: 'true'
       # Playwright перед прогоном пересоздаёт тестовые данные этой командой (из корня репо).
       E2E_SEED_CMD: cd backend && python -m scripts.seed_e2e
     steps:

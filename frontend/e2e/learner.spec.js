@@ -34,6 +34,34 @@ test('обучающийся проходит тест и получает «Т�
   guard.check()
 })
 
+test('пробный тест: проверка без записи результата', async ({ page }) => {
+  const guard = watchErrors(page)
+  await login(page, 'learner')
+  await page.getByRole('link', { name: /E2E курс/ }).click()
+  await expect(page).toHaveURL(/\/my\/courses\/.+/)
+  const courseUrl = page.url()
+
+  await page.getByRole('link', { name: 'Пробный тест' }).click()
+  await expect(page).toHaveURL(/\/my\/practice\/.+/)
+  await expect(page.getByText(/Результат никуда не записывается/)).toBeVisible()
+
+  const correct = page.getByText('Верно', { exact: true })
+  await expect(correct).toHaveCount(3)
+  await correct.nth(0).click()
+  await correct.nth(1).click()
+  await page.getByRole('button', { name: 'Проверить' }).click()
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Проверить' }).click()
+
+  await expect(page.getByText('67%')).toBeVisible()
+  await expect(page.getByText('Верно 2 из 3', { exact: false })).toBeVisible()
+  await expect(page.getByText('нет ответа')).toHaveCount(1)
+
+  // Пробный тест не меняет статус курса и попытки.
+  await page.goto(courseUrl)
+  await expect(page.getByText(/Тест сдан — 100%/)).toBeVisible()
+  guard.check()
+})
+
 test('обучающийся видит свои удостоверения', async ({ page }) => {
   const guard = watchErrors(page)
   await login(page, 'learner')

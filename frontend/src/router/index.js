@@ -1,4 +1,5 @@
 import { createRouter, createWebHistory } from 'vue-router'
+import { appConfig } from '@/services/appConfig'
 
 const router = createRouter({
   history: createWebHistory(),
@@ -33,6 +34,7 @@ const router = createRouter({
         { path: 'courses', name: 'learner-courses', component: () => import('@/pages/learner/MyCoursesPage.vue') },
         { path: 'courses/:id', name: 'learner-course', component: () => import('@/pages/learner/CourseDetailPage.vue') },
         { path: 'test/:attemptId', name: 'learner-test', component: () => import('@/pages/learner/TestPage.vue') },
+        { path: 'practice/:id', name: 'learner-practice', component: () => import('@/pages/learner/PracticeTestPage.vue') },
         { path: 'result/:attemptId', name: 'learner-result', component: () => import('@/pages/learner/ResultPage.vue') },
         { path: 'certificates', name: 'learner-certificates', component: () => import('@/pages/learner/CertificatesPage.vue') },
         { path: 'certificates/:id', name: 'learner-certificate-view', component: () => import('@/pages/learner/CertificateViewPage.vue') },
@@ -119,6 +121,14 @@ router.beforeEach((to, from, next) => {
   const role = localStorage.getItem('role')
   const isCommission = localStorage.getItem('is_commission') === '1'
   const isOrgViewer = localStorage.getItem('is_org_viewer') === '1'
+
+  // Корпоративная установка без публичного сайта учебного центра:
+  // главная и «О нас» не нужны — сразу в кабинет или на вход.
+  if (!appConfig.public_site_enabled && to.matched[0]?.path === '/') {
+    if (token && role === 'admin') return next('/admin')
+    if (token && role === 'learner') return next('/my')
+    return next('/login')
+  }
 
   // Guard: requires auth
   if (to.meta.requiresAuth) {

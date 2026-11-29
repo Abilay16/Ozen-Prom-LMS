@@ -171,6 +171,7 @@ import WorkerCard from '@/components/WorkerCard.vue'
 import { downloadWorkerCardPdf, printWorkerCard, workerCardImage } from '@/utils/certificatePdf'
 import { useToast, apiErrorMessage } from '@/composables/useToast'
 import { useConfirm } from '@/composables/useConfirm'
+import { appConfig } from '@/services/appConfig'
 
 const toast = useToast()
 const { confirm } = useConfirm()
@@ -279,7 +280,7 @@ async function deleteDoc(id) {
 }
 
 function workerCardUrl() {
-  return `${window.location.origin}/verify/worker/${verifyToken.value}`
+  return `${appConfig.public_base_url}/verify/worker/${verifyToken.value}`
 }
 
 function generateQr() {

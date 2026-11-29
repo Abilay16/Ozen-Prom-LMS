@@ -77,20 +77,24 @@ test('дисциплины: в архив, новая с тем же кодом 
     await expect(main.getByRole('row', { name: new RegExp(name) })).toHaveCount(0)
   }
 
-  await create('Старая E2E')
-  await archive('Старая E2E')
-  await create('Новая E2E')  // раньше вместо новой «оживала» старая
+  // Имена уникальны для прогона: архив копит записи прошлых запусков.
+  const OLD = `Старая ${code}`
+  const NEW = `Новая ${code}`
+
+  await create(OLD)
+  await archive(OLD)
+  await create(NEW)  // раньше вместо новой «оживала» старая
 
   await page.getByRole('tab', { name: 'Архив' }).click()
-  await expect(main.getByRole('row', { name: /Старая E2E/ }).first()).toBeVisible()
-  await expect(main.getByRole('row', { name: /Новая E2E/ })).toHaveCount(0)
+  await expect(main.getByRole('row', { name: new RegExp(OLD) })).toBeVisible()
+  await expect(main.getByRole('row', { name: new RegExp(NEW) })).toHaveCount(0)
 
   // Вернуть старую нельзя, пока действует новая с тем же кодом.
-  await main.getByRole('row', { name: /Старая E2E/ }).first().getByRole('button', { name: 'Вернуть' }).click()
+  await main.getByRole('row', { name: new RegExp(OLD) }).getByRole('button', { name: 'Вернуть' }).click()
   await expect(page.getByText(/уже есть/)).toBeVisible()
 
   await page.getByRole('tab', { name: 'Действующие' }).click()
-  await archive('Новая E2E')
+  await archive(NEW)
   guard.check()
 })
 
