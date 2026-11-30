@@ -65,6 +65,18 @@ class Settings(BaseSettings):
     # Пробный тест в кабинете: без записи результатов и трат попыток.
     PRACTICE_TESTS_ENABLED: bool = False
 
+    # ─── Бланки протоколов ───────────────────────────────────────────────
+    # 'ru' — русские бланки ozenlms. 'kz_corp' — казахские бланки
+    # корпоративного учебного центра (формы Ф-165-…, с логотипом в шапке).
+    PROTOCOL_STYLE: str = "ru"
+    # Для казахских бланков:
+    ORG_NAME_KZ: str = ""             # «Өзенмұнайгаз» АҚ
+    ORG_SHORT_NAME_KZ: str = ""       # АҚ "ӨМГ" — колонка «Ұйым атауы»
+    ORG_TRAINING_CENTER_KZ: str = ""  # Корпоративтік оқу орталығы
+    ORG_CITY_KZ: str = ""             # Жаңаөзен қ.
+    # Широкий логотип для шапки документов (ORG_LOGO_URL — квадратный знак).
+    ORG_DOC_LOGO_URL: str = ""
+
     def public_config(self) -> dict:
         return {
             "org_short_name": self.ORG_SHORT_NAME,
@@ -82,6 +94,12 @@ class Settings(BaseSettings):
             "public_site_enabled": self.PUBLIC_SITE_ENABLED,
             "practice_tests_enabled": self.PRACTICE_TESTS_ENABLED,
             "org_auto_create": self.ORG_AUTO_CREATE,
+            "protocol_style": self.PROTOCOL_STYLE,
+            "org_name_kz": self.ORG_NAME_KZ,
+            "org_short_name_kz": self.ORG_SHORT_NAME_KZ,
+            "org_training_center_kz": self.ORG_TRAINING_CENTER_KZ,
+            "org_city_kz": self.ORG_CITY_KZ,
+            "org_doc_logo_url": self.ORG_DOC_LOGO_URL,
         }
 
 

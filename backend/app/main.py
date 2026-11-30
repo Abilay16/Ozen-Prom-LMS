@@ -20,6 +20,7 @@ async def _seed_training_types(session: AsyncSession) -> None:
             TrainingType(code="ptm",     name_ru="Пожарно-технический минимум",     name_short="ПТМ",     validity_years=3),
             TrainingType(code="prombez", name_ru="Промышленная безопасность",        name_short="ПромБез", validity_years=1),
             TrainingType(code="elektro", name_ru="Электробезопасность",             name_short="ЭлБез",   validity_years=1),
+            TrainingType(code="go",      name_ru="Гражданская оборона",             name_short="ГО",      validity_years=1, is_active=False),
         ])
         await session.commit()
 

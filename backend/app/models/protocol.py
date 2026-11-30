@@ -62,6 +62,9 @@ class Protocol(Base):
     # отрыв от производства, 1 year without. NULL falls back to the
     # training type's own default (e.g. ЭлБез, which has no such split).
     validity_years_override: Mapped[int | None] = mapped_column(Integer)
+    # 'itr' | 'workers' — для кого протокол. Бланки у ИТР и рабочих разные
+    # (корпоративные формы), а у ПТМ срок от категории не зависит.
+    staff_category: Mapped[str | None] = mapped_column(String(16))
     status: Mapped[ProtocolStatus] = mapped_column(
         SAEnum(ProtocolStatus, name="protocolstatus"), default=ProtocolStatus.draft
     )

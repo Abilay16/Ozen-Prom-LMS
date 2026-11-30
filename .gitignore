@@ -93,3 +93,6 @@ frontend/test-results/
 frontend/playwright-report/
 .playwright-mcp/
 scratchpad/
+
+# Файлы с паролями сотрудников — не коммитить
+Логины*.xlsx

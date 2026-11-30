@@ -1,5 +1,5 @@
 from uuid import UUID
-from typing import Optional
+from typing import Literal, Optional
 from datetime import date, datetime, timezone
 
 from pydantic import BaseModel, Field
@@ -117,6 +117,9 @@ class BatchShort(BaseModel):
         from_attributes = True
 
 
+StaffCategory = Literal["itr", "workers"]
+
+
 class ProtocolCreate(BaseModel):
     protocol_number: str
     batch_id: Optional[UUID] = None
@@ -129,6 +132,7 @@ class ProtocolCreate(BaseModel):
     regulatory_docs: Optional[str] = None
     check_type: Optional[CheckType] = None
     validity_years_override: Optional[int] = None
+    staff_category: Optional[StaffCategory] = None
     commission_members: list[CommissionMemberIn] = []
     participants: list[ParticipantIn] = []
 
@@ -145,6 +149,7 @@ class ProtocolUpdate(BaseModel):
     regulatory_docs: Optional[str] = None
     check_type: Optional[CheckType] = None
     validity_years_override: Optional[int] = None
+    staff_category: Optional[StaffCategory] = None
     status: Optional[ProtocolStatus] = None
 
 
@@ -182,6 +187,7 @@ class ProtocolOut(BaseModel):
     regulatory_docs: Optional[str]
     check_type: Optional[CheckType] = None
     validity_years_override: Optional[int] = None
+    staff_category: Optional[str] = None
     status: ProtocolStatus
     created_at: datetime
     commission_members: list[CommissionMemberOut] = []
@@ -229,6 +235,43 @@ async def _get_protocol_or_404(protocol_id: UUID, db) -> Protocol:
     if not protocol:
         raise NotFoundError("Протокол не найден")
     return protocol
+
+
+async def _commission_from_previous(db, protocol: Protocol) -> list[CommissionMemberIn]:
+    """Комиссия как в последнем протоколе того же вида (и той же категории).
+
+    В учебном центре 18 человек могут входить в комиссию, а в протоколе их
+    3–4, и состав у каждого вида свой. Раньше в новый протокол попадали все
+    допущенные к комиссии — пришлось бы каждый раз удалять лишних.
+    Выбывшие (отключённые или больше не в комиссии) не переносятся."""
+    q = (
+        select(Protocol)
+        .options(selectinload(Protocol.commission_members).selectinload(ProtocolCommissionMember.admin_user))
+        .where(Protocol.training_type_id == protocol.training_type_id, Protocol.id != protocol.id)
+        .order_by(Protocol.exam_date.desc(), Protocol.created_at.desc())
+        .limit(1)
+    )
+    if protocol.staff_category:
+        q = q.where(Protocol.staff_category == protocol.staff_category)
+    prev = (await db.execute(q)).scalar_one_or_none()
+    if not prev:
+        return []
+    members = []
+    for m in prev.commission_members:
+        au = m.admin_user
+        if m.admin_user_id and not (au and au.is_active and au.is_commission_eligible):
+            continue
+        members.append(CommissionMemberIn(
+            admin_user_id=m.admin_user_id,
+            full_name=None if m.admin_user_id else m.full_name,
+            # У сотрудника берём текущую должность (могла смениться).
+            position_title=None if m.admin_user_id else m.position_title,
+            role=m.role,
+            sort_order=len(members),
+        ))
+    if members and not any(m.role == CommissionRole.chair for m in members):
+        members[0].role = CommissionRole.chair
+    return members
 
 
 # ── Routes ───────────────────────────────────────────────────────────────────
@@ -320,12 +363,15 @@ async def create_protocol(data: ProtocolCreate, db: DB, admin: CurrentSuperAdmin
         regulatory_docs=data.regulatory_docs,
         check_type=data.check_type,
         validity_years_override=data.validity_years_override,
+        staff_category=data.staff_category,
         created_by_id=admin.id,
     )
     db.add(protocol)
     await db.flush()  # get protocol.id
 
     commission_members = data.commission_members
+    if not commission_members:
+        commission_members = await _commission_from_previous(db, protocol)
     if not commission_members:
         # No commission specified — default to the current pool of eligible
         # members (the one flagged is_default_chair becomes chair, or the

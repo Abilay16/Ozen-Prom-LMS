@@ -48,6 +48,8 @@ class AdminUserPatch(BaseModel):
     is_default_chair: Optional[bool] = None
     organization_id: Optional[uuid.UUID] = None
     is_org_viewer: Optional[bool] = None
+    # False — отключить вход (сотрудник ушёл). Протоколы с его подписью остаются.
+    is_active: Optional[bool] = None
 
 
 class AdminUserCreate(BaseModel):
@@ -57,6 +59,9 @@ class AdminUserCreate(BaseModel):
     email: Optional[str] = None
     position_title: Optional[str] = None
     is_commission_eligible: bool = False
+    # Администратор, который ещё и входит в комиссию (методист, начальник
+    # центра). Без этого флага член комиссии — только подпись протоколов.
+    is_superadmin: bool = False
     organization_id: Optional[uuid.UUID] = None
     is_org_viewer: bool = False
 
@@ -119,7 +124,7 @@ async def create_admin_user(
         is_commission_eligible=data.is_commission_eligible,
         organization_id=data.organization_id,
         is_org_viewer=data.is_org_viewer,
-        is_superadmin=False,
+        is_superadmin=data.is_superadmin and not data.is_org_viewer,
         is_active=True,
     )
     db.add(new_admin)
@@ -136,17 +141,33 @@ async def patch_admin_user(
     admin_user_id: uuid.UUID,
     data: AdminUserPatch,
     db: DB,
-    _admin: CurrentSuperAdmin,
+    admin: CurrentSuperAdmin,
 ):
     au = await db.get(AdminUser, admin_user_id)
     if not au:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Администратор не найден")
+    if data.is_active is False:
+        if au.id == admin.id:
+            raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Нельзя отключить свой собственный аккаунт")
+        au.is_active = False
+        au.is_default_chair = False
 
     if data.full_name is not None:
         au.full_name = data.full_name
     if data.position_title is not None:
         au.position_title = data.position_title
-    if data.is_commission_eligible is not None:
+    if data.is_commission_eligible is not None and data.is_commission_eligible != au.is_commission_eligible:
+        # Флаг «в комиссии» у админа без is_superadmin означает «только
+        # подпись». Галочка на странице «Комиссия» молча меняла роль:
+        # методист терял права, а подписант без галочки становился админом.
+        if data.is_commission_eligible and not au.is_org_viewer:
+            au.is_superadmin = True   # админ остаётся админом
+        elif not data.is_commission_eligible and not au.is_superadmin:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="Это аккаунт только для подписи протоколов: без комиссии он получил бы права "
+                       "администратора. Если человек больше не в комиссии — отключите ему вход.",
+            )
         au.is_commission_eligible = data.is_commission_eligible
     if data.organization_id is not None:
         au.organization_id = data.organization_id

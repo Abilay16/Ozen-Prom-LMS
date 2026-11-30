@@ -127,7 +127,8 @@
             <select v-model="form.role" class="input-field mt-1">
               <option value="learner">Обучаемый (слушатель)</option>
               <option value="admin">Администратор</option>
-              <option value="commission">Админ + Член комиссии</option>
+              <option value="admin_commission">Администратор + член комиссии</option>
+              <option value="commission">Только член комиссии (подпись протоколов)</option>
               <option value="org_viewer">Просмотр по организации (только чтение)</option>
             </select>
           </div>
@@ -274,7 +275,8 @@ async function save() {
         login: form.value.login || undefined,
         password: form.value.new_password || undefined,
         position_title: form.value.position_raw || undefined,
-        is_commission_eligible: form.value.role === 'commission',
+        is_commission_eligible: form.value.role === 'commission' || form.value.role === 'admin_commission',
+        is_superadmin: form.value.role === 'admin_commission',
         is_org_viewer: form.value.role === 'org_viewer',
         organization_id: form.value.role === 'org_viewer' ? form.value.org_viewer_organization_id : undefined,
       }

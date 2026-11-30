@@ -75,9 +75,9 @@
             </div>
             <div v-if="validityCategoryOptions.length">
               <label class="block text-xs text-gray-500 mb-1">{{ validityCategoryLabel }}</label>
-              <select v-model.number="form.validity_years_override" :disabled="!isDraft" class="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm disabled:bg-gray-50 disabled:text-gray-500">
-                <option :value="null">— по умолчанию ({{ selectedTrainingType?.validity_years }} г.) —</option>
-                <option v-for="opt in validityCategoryOptions" :key="opt.value" :value="opt.value">{{ opt.label }}</option>
+              <select v-model="categoryKey" :disabled="!isDraft" class="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm disabled:bg-gray-50 disabled:text-gray-500">
+                <option value="">— по умолчанию ({{ selectedTrainingType?.validity_years }} г.) —</option>
+                <option v-for="opt in validityCategoryOptions" :key="opt.key" :value="opt.key">{{ opt.label }}</option>
               </select>
             </div>
           </div>
@@ -344,6 +344,7 @@
 import { ref, computed, onMounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import api from '@/services/api'
+import { appConfig } from '@/services/appConfig'
 import RowsSkeleton from '@/components/RowsSkeleton.vue'
 import { useAuthStore } from '@/stores/auth'
 import { signWithNcaLayer } from '@/services/ncaLayer'
@@ -401,6 +402,7 @@ const form = ref({
   regulatory_docs: '',
   check_type: '',
   validity_years_override: null,
+  staff_category: null,
 })
 
 const newMember = ref({ role: 'member', admin_user_id: '', position_title: '' })
@@ -426,25 +428,45 @@ const unsignedMembersCount = computed(() =>
 const selectedTrainingType = computed(() =>
   trainingTypes.value.find(t => t.id === form.value.training_type_id) ?? null
 )
+// Каждый вариант задаёт срок (years) и/или категорию для бланка (cat).
+// В корпоративных бланках ПТМ делится на ИТР/рабочих, а срок — по виду.
 const validityCategoryOptions = computed(() => {
   const code = selectedTrainingType.value?.code
   if (code === 'biot' || code === 'prombez') {
     return [
-      { value: 1, label: 'Рабочие (1 год)' },
-      { value: 3, label: 'ИТР (3 года)' },
+      { key: 'workers', years: 1, cat: 'workers', label: 'Рабочие (1 год)' },
+      { key: 'itr', years: 3, cat: 'itr', label: 'ИТР (3 года)' },
+    ]
+  }
+  if (code === 'ptm' && appConfig.protocol_style === 'kz_corp') {
+    return [
+      { key: 'workers', years: null, cat: 'workers', label: 'Рабочие' },
+      { key: 'itr', years: null, cat: 'itr', label: 'ИТР' },
     ]
   }
   if (code === 'ptm') {
     return [
-      { value: 3, label: 'С отрывом от производства (3 года)' },
-      { value: 1, label: 'Без отрыва от производства (1 год)' },
+      { key: 'y3', years: 3, cat: null, label: 'С отрывом от производства (3 года)' },
+      { key: 'y1', years: 1, cat: null, label: 'Без отрыва от производства (1 год)' },
     ]
   }
   return []
 })
+const categoryKey = computed({
+  get() {
+    const { staff_category: cat, validity_years_override: years } = form.value
+    const opt = validityCategoryOptions.value.find(o => (cat && o.cat ? o.cat === cat : o.years != null && o.years === years))
+    return opt?.key ?? ''
+  },
+  set(key) {
+    const opt = validityCategoryOptions.value.find(o => o.key === key)
+    form.value.validity_years_override = opt?.years ?? null
+    form.value.staff_category = opt?.cat ?? null
+  },
+})
 const validityCategoryLabel = computed(() => {
   const code = selectedTrainingType.value?.code
-  return code === 'ptm' ? 'Форма обучения' : 'Категория сотрудников'
+  return code === 'ptm' && appConfig.protocol_style !== 'kz_corp' ? 'Форма обучения' : 'Категория сотрудников'
 })
 
 function flash(msg, type = 'success') {
@@ -468,6 +490,7 @@ async function loadProtocol() {
     regulatory_docs: res.data.regulatory_docs ?? '',
     check_type: res.data.check_type ?? '',
     validity_years_override: res.data.validity_years_override ?? null,
+    staff_category: res.data.staff_category ?? null,
   })
 }
 
@@ -501,6 +524,7 @@ function applyTrainingTypeDefaults() {
   // The рабочий/ИТР (or с отрывом/без отрыва) choice is specific to the
   // previously selected type — force a fresh pick for the new one.
   form.value.validity_years_override = null
+  form.value.staff_category = null
 }
 
 async function saveMainForm() {

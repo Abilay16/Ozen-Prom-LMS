@@ -24,6 +24,13 @@ export const appConfig = reactive({
   practice_tests_enabled: false,
   // false — организации (ПСП) только из справочника, без автосоздания из Excel
   org_auto_create: true,
+  // 'ru' — бланки протоколов ozenlms; 'kz_corp' — казахские корпоративные
+  protocol_style: 'ru',
+  org_name_kz: '',
+  org_short_name_kz: '',
+  org_training_center_kz: '',
+  org_city_kz: '',
+  org_doc_logo_url: '',
 })
 
 export async function loadAppConfig() {

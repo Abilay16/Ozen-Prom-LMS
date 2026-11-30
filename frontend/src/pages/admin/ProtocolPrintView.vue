@@ -14,12 +14,15 @@
     </div>
 
     <!-- Official protocol document -->
-    <div class="protocol-doc">
+    <div class="protocol-doc" :class="{ 'protocol-doc--kz': isKzCorp }">
+
+      <!-- Казахские бланки корпоративного учебного центра -->
+      <ProtocolKzDocument v-if="isKzCorp" :p="p" />
 
       <!-- ════════════════════════════════════════════════ -->
       <!-- ПромБез protocol template                        -->
       <!-- ════════════════════════════════════════════════ -->
-      <template v-if="isPromBez">
+      <template v-else-if="isPromBez">
 
         <!-- Header -->
         <div class="text-center mb-4">
@@ -371,6 +374,7 @@ import { ref, computed, onMounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import api from '@/services/api'
 import { appConfig } from '@/services/appConfig'
+import ProtocolKzDocument from '@/components/ProtocolKzDocument.vue'
 
 const route = useRoute()
 const router = useRouter()
@@ -438,6 +442,7 @@ const protocolSubtitle = computed(() => {
   return SUBTITLE_MAP[tt.code] || tt.name_ru
 })
 
+const isKzCorp = computed(() => appConfig.protocol_style === 'kz_corp')
 const isPromBez = computed(() => p.value?.training_type?.code === 'prombez')
 const isPtm = computed(() => p.value?.training_type?.code === 'ptm')
 
@@ -464,7 +469,7 @@ function doPrint() {
 
 function doSavePdf() {
   const prev = document.title
-  document.title = `Протокол_${p.value?.protocol_number || route.params.id}`
+  document.title = `${isKzCorp.value ? 'Хаттама' : 'Протокол'}_${p.value?.protocol_number || route.params.id}`
   window.print()
   document.title = prev
 }
@@ -532,6 +537,7 @@ function doSavePdf() {
     padding: 20mm 20mm;
     max-width: 100%;
   }
+  .protocol-doc--kz { padding: 12mm 12mm 12mm 18mm; }
 
   @page {
     size: A4 portrait;
