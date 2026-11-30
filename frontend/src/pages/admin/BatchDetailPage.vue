@@ -40,14 +40,85 @@
     </Modal>
 
     <!-- Info: disciplines -->
-    <div v-if="batch?.disciplines?.length" class="card mb-4">
+    <div v-if="batch" class="card mb-4">
       <div class="text-sm font-medium text-gray-600 mb-2">Обучения в этом потоке:</div>
-      <div class="flex flex-wrap gap-2">
+      <div class="flex flex-wrap items-center gap-2">
         <span v-for="d in batch.disciplines" :key="d.id" class="px-3 py-1 bg-blue-50 text-blue-700 rounded-full text-sm">
           {{ d.name }}
         </span>
+        <span v-if="!batch.disciplines?.length" class="text-sm text-gray-400">не выбраны</span>
+        <button v-if="canEdit" @click="openAddDisc" class="text-sm text-blue-600 hover:underline px-1">+ Добавить обучение</button>
       </div>
     </div>
+
+    <!-- Добавить вид обучения в действующий поток -->
+    <Modal v-model="discModal" title="Добавить обучение в поток" max-width="max-w-md">
+      <div v-if="!discResult" class="space-y-3">
+        <p class="text-sm text-gray-600">
+          Всем сотрудникам потока назначится курс по их должности. Логины и пароли остаются прежними.
+        </p>
+        <div v-if="!discOptions.length" class="text-sm text-gray-400">Все виды обучения уже есть в потоке.</div>
+        <label v-for="d in discOptions" :key="d.id" class="flex items-center gap-2 text-sm py-1 cursor-pointer">
+          <input type="checkbox" :value="d.id" v-model="discPicked" />
+          <span>{{ d.name }}</span>
+        </label>
+      </div>
+      <div v-else class="space-y-2 text-sm">
+        <div class="p-3 bg-green-50 border border-green-200 rounded text-green-800">
+          Добавлено: <strong>{{ discResult.added.join(', ') }}</strong>.
+          Назначено курсов: {{ discResult.assigned }} (сотрудников в потоке: {{ discResult.people }}).
+        </div>
+        <div v-if="discResult.no_course.length" class="p-3 bg-orange-50 border border-orange-200 rounded text-orange-800">
+          <div class="font-medium mb-1">Нет курса для должности ({{ discResult.no_course.length }}):</div>
+          <ul class="list-disc pl-5 max-h-40 overflow-y-auto">
+            <li v-for="n in discResult.no_course" :key="n">{{ n }}</li>
+          </ul>
+          <div class="mt-1 text-xs">Поправьте «Подходящие должности» у курса на странице «Курсы» и добавьте этих сотрудников ещё раз вручную.</div>
+        </div>
+        <div v-if="discResult.inactive" class="text-xs text-gray-500">Отключённым сотрудникам ({{ discResult.inactive }}) курс не назначался.</div>
+      </div>
+      <template #footer>
+        <template v-if="!discResult">
+          <button @click="saveAddDisc" :disabled="!discPicked.length || discSaving" class="btn-primary disabled:opacity-50">
+            {{ discSaving ? 'Назначаем…' : 'Добавить и назначить курсы' }}
+          </button>
+          <button @click="discModal = false" class="btn-secondary">Отмена</button>
+        </template>
+        <button v-else @click="discModal = false" class="btn-primary">Готово</button>
+      </template>
+    </Modal>
+
+    <!-- Добавить уже существующих сотрудников -->
+    <Modal v-model="pickModal" title="Добавить сотрудников из базы" max-width="max-w-lg">
+      <div class="space-y-3">
+        <input v-model="pickSearch" @input="searchPeople" class="input-field" placeholder="ФИО, логин или табельный №" autofocus />
+        <div class="max-h-72 overflow-y-auto border border-gray-200 rounded divide-y">
+          <div v-if="pickLoading" class="p-3 text-sm text-gray-400">Поиск…</div>
+          <div v-else-if="pickSearch.trim().length < 2" class="p-3 text-sm text-gray-400">Введите хотя бы 2 буквы</div>
+          <div v-else-if="!pickFound.length" class="p-3 text-sm text-gray-400">Никого не нашли</div>
+          <label v-for="u in pickFound" :key="u.id" class="flex items-start gap-2 p-2 text-sm cursor-pointer hover:bg-gray-50">
+            <input type="checkbox" class="mt-1" :checked="pickSel.has(u.id)" @change="togglePick(u)" />
+            <span class="min-w-0">
+              <span class="font-medium">{{ u.full_name }}</span>
+              <span v-if="!u.is_active" class="ml-1 text-xs text-gray-400">(отключён — будет включён)</span>
+              <span class="block text-xs text-gray-500">
+                {{ [u.position_raw, orgName(u.organization_id), u.personnel_number && `таб. № ${u.personnel_number}`].filter(Boolean).join(' · ') }}
+                · <span class="font-mono">{{ u.login }}</span>
+              </span>
+            </span>
+          </label>
+        </div>
+        <div v-if="pickSel.size" class="text-sm text-gray-600">
+          Выбрано: {{ pickSel.size }} — {{ [...pickSel.values()].map(u => u.full_name).join(', ') }}
+        </div>
+      </div>
+      <template #footer>
+        <button @click="savePick" :disabled="!pickSel.size || pickSaving" class="btn-primary disabled:opacity-50">
+          {{ pickSaving ? 'Добавляем…' : `Добавить в поток (${pickSel.size})` }}
+        </button>
+        <button @click="pickModal = false" class="btn-secondary">Отмена</button>
+      </template>
+    </Modal>
 
     <!-- Batch stats panel (shown after import completes) -->
     <div v-if="batch?.status === 'completed' && batchStats" class="card mb-4">
@@ -96,7 +167,11 @@
         </button>
         <span class="text-gray-300">|</span>
         <button @click="manualModal = true" class="btn-secondary">+ Добавить вручную</button>
+        <button @click="openPick" class="btn-secondary">Из базы</button>
       </div>
+      <p class="mt-2 text-xs text-gray-400">
+        Кто уже учился у нас, добавляется со своим прежним логином и паролем — новый аккаунт не создаётся.
+      </p>
       <p v-if="uploadError" class="mt-2 text-sm text-red-500">{{ uploadError }}</p>
     </div>
     </template>
@@ -344,11 +419,105 @@ const manualForm = ref(emptyManual())
 const rematching = ref(false)
 const organizations = ref([])
 
-watch(manualModal, async open => {
-  if (open && !organizations.value.length) {
-    try { organizations.value = (await api.get('/admin/organizations')).data.filter(o => o.is_active !== false) } catch {}
-  }
+async function loadOrganizations() {
+  if (organizations.value.length) return
+  try { organizations.value = (await api.get('/admin/organizations')).data.filter(o => o.is_active !== false) } catch {}
+}
+watch(manualModal, open => { if (open) loadOrganizations() })
+const orgName = id => {
+  const o = organizations.value.find(x => x.id === id)
+  return o ? (o.short_name || o.name) : ''
+}
+
+async function refreshBatch() {
+  batch.value = (await api.get(`/admin/batches/${batchId}`)).data
+  try {
+    const { data: progress } = await api.get('/admin/progress', { params: { batch_id: batchId, limit: 1000 } })
+    batchStats.value = computeBatchStats(progress)
+  } catch {}
+}
+
+// ── Добавить вид обучения в поток ──
+const discModal = ref(false)
+const allDisciplines = ref([])
+const discPicked = ref([])
+const discSaving = ref(false)
+const discResult = ref(null)
+const discOptions = computed(() => {
+  const have = new Set((batch.value?.discipline_ids || []).map(String))
+  return allDisciplines.value.filter(d => !have.has(String(d.id)))
 })
+async function openAddDisc() {
+  discPicked.value = []
+  discResult.value = null
+  discModal.value = true
+  try { allDisciplines.value = (await api.get('/admin/disciplines')).data } catch (e) { toast.error(apiErrorMessage(e)) }
+}
+async function saveAddDisc() {
+  discSaving.value = true
+  try {
+    const { data } = await api.post(`/admin/batches/${batchId}/disciplines`, { discipline_ids: discPicked.value })
+    discResult.value = data
+    await refreshBatch()
+  } catch (e) {
+    toast.error(apiErrorMessage(e))
+  } finally {
+    discSaving.value = false
+  }
+}
+
+// ── Добавить существующих сотрудников ──
+const pickModal = ref(false)
+const pickSearch = ref('')
+const pickFound = ref([])
+const pickSel = ref(new Map())
+const pickLoading = ref(false)
+const pickSaving = ref(false)
+let pickTimer = null
+function openPick() {
+  pickSearch.value = ''
+  pickFound.value = []
+  pickSel.value = new Map()
+  pickModal.value = true
+  loadOrganizations()
+}
+function searchPeople() {
+  clearTimeout(pickTimer)
+  const q = pickSearch.value.trim()
+  if (q.length < 2) { pickFound.value = []; return }
+  pickTimer = setTimeout(async () => {
+    pickLoading.value = true
+    try {
+      const { data } = await api.get('/admin/users', { params: { search: q, limit: 30 } })
+      if (pickSearch.value.trim() === q) pickFound.value = data
+    } catch (e) {
+      toast.error(apiErrorMessage(e))
+    } finally {
+      pickLoading.value = false
+    }
+  }, 250)
+}
+function togglePick(u) {
+  const m = new Map(pickSel.value)
+  m.has(u.id) ? m.delete(u.id) : m.set(u.id, u)
+  pickSel.value = m
+}
+async function savePick() {
+  pickSaving.value = true
+  try {
+    const { data } = await api.post(`/admin/batches/${batchId}/add-users`, { user_ids: [...pickSel.value.keys()] })
+    const parts = [`Добавлено: ${data.added}`]
+    if (data.already) parts.push(`уже были в потоке: ${data.already}`)
+    if (data.no_course?.length) parts.push(`нет курса по должности: ${data.no_course.join(', ')}`)
+    ;(data.no_course?.length ? toast.error : toast.success)(parts.join(' · '))
+    pickModal.value = false
+    await refreshBatch()
+  } catch (e) {
+    toast.error(apiErrorMessage(e))
+  } finally {
+    pickSaving.value = false
+  }
+}
 
 // Шапка: даты и правка потока
 const dmy = iso => (iso || '').split('-').reverse().join('.')

@@ -492,6 +492,79 @@ async def add_existing_users(batch_id: UUID, body: AddExistingUsers, db: DB, adm
             "not_found": len(body.user_ids) - len(users)}
 
 
+class AddDisciplines(BaseModel):
+    discipline_ids: list[UUID]
+
+
+@router.post("/{batch_id}/disciplines")
+async def add_batch_disciplines(batch_id: UUID, body: AddDisciplines, db: DB, admin: CurrentSuperAdmin):
+    """Добавить вид обучения в действующий поток: люди потока получают курс
+    новой дисциплины по своей должности — с теми же логинами, без нового
+    потока и повторного импорта."""
+    from app.models.user import User
+    from app.models.import_row import ImportRow
+    from app.models.assignment import UserCourseAssignment, AssignmentStatus
+    from app.services.positions.normalizer import normalize_position, find_course_for_position
+
+    batch = (await db.execute(
+        select(TrainingBatch).where(TrainingBatch.id == batch_id).with_for_update()
+    )).scalar_one_or_none()
+    if not batch:
+        raise NotFoundError("Поток не найден")
+    have = {str(d) for d in (batch.discipline_ids or [])}
+    new_ids = [d for d in dict.fromkeys(body.discipline_ids) if str(d) not in have]
+    if not new_ids:
+        raise HTTPException(status_code=422, detail="Эти виды обучения уже есть в потоке")
+    disciplines = (await db.execute(
+        select(Discipline).where(Discipline.id.in_(new_ids), Discipline.is_active.is_(True))
+    )).scalars().all()
+    if len(disciplines) != len(new_ids):
+        raise HTTPException(status_code=422, detail="Вид обучения не найден или в архиве")
+
+    # Участники потока: у кого есть назначения в нём, и кто пришёл импортом,
+    # но остался без курса (их новая дисциплина тоже касается).
+    member_ids = set((await db.execute(
+        select(UserCourseAssignment.user_id).where(UserCourseAssignment.batch_id == batch_id)
+    )).scalars().all()) | set((await db.execute(
+        select(ImportRow.user_id).where(ImportRow.batch_id == batch_id, ImportRow.user_id.is_not(None))
+    )).scalars().all())
+    users = (await db.execute(
+        select(User).where(User.id.in_(member_ids), User.is_active.is_(True)).order_by(User.full_name)
+    )).scalars().all() if member_ids else []
+
+    already = set((await db.execute(
+        select(UserCourseAssignment.user_id, UserCourseAssignment.discipline_id).where(
+            UserCourseAssignment.batch_id == batch_id,
+            UserCourseAssignment.discipline_id.in_(new_ids))
+    )).all())
+    assigned, no_course = 0, []
+    for user in users:
+        norm = normalize_position(user.position_raw or "")
+        for disc in disciplines:
+            if (user.id, disc.id) in already:
+                continue
+            course = await find_course_for_position(db, disc.id, norm)
+            if course:
+                db.add(UserCourseAssignment(
+                    user_id=user.id, course_id=course.id, discipline_id=disc.id,
+                    batch_id=batch.id, status=AssignmentStatus.assigned,
+                ))
+                assigned += 1
+            else:
+                no_course.append(f"{user.full_name} — {disc.name}")
+
+    # Список дисциплин потока — новым списком, чтобы JSON-поле точно сохранилось.
+    batch.discipline_ids = [*(batch.discipline_ids or []), *(str(d.id) for d in disciplines)]
+    await db.flush()
+    return {
+        "added": [d.name for d in disciplines],
+        "people": len(users),
+        "assigned": assigned,
+        "no_course": no_course,
+        "inactive": len(member_ids) - len(users),
+    }
+
+
 @router.post("/{batch_id}/users/{user_id}/rematch-courses", status_code=200)
 async def rematch_user_courses(batch_id: UUID, user_id: UUID, db: DB, admin: CurrentSuperAdmin):
     """Re-run course matching for one batch member against the batch's current
