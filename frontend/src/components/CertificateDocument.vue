@@ -413,6 +413,7 @@ import SignatureStamp from '@/components/SignatureStamp.vue'
 import BiotItrCertificate from '@/components/BiotItrCertificate.vue'
 import { isBiotItrCertificate } from '@/utils/certKind'
 import { appConfig } from '@/services/appConfig'
+import { PROM_CODES } from '@/utils/promActs'
 
 const props = defineProps({
   cert: { type: Object, required: true },
@@ -423,7 +424,8 @@ const props = defineProps({
 
 const isBiotItr = computed(() => isBiotItrCertificate(props.cert))
 
-const isPromBez = computed(() => props.cert?.training_type?.code === 'prombez')
+// ГПМ — то же удостоверение по промбезопасности, курс берётся из вида обучения.
+const isPromBez = computed(() => PROM_CODES.includes(props.cert?.training_type?.code))
 const isPtm = computed(() => props.cert?.training_type?.code === 'ptm')
 
 const protocolChair = computed(() =>

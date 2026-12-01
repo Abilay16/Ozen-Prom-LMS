@@ -138,6 +138,7 @@ function typeClass(code) {
     biot: 'bg-blue-100 text-blue-700',
     ptm: 'bg-orange-100 text-orange-700',
     prombez: 'bg-purple-100 text-purple-700',
+    gpm:     'bg-indigo-100 text-indigo-700',
   }[code] ?? 'bg-gray-100 text-gray-600'
 }
 </script>
