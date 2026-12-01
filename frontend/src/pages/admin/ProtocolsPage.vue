@@ -58,7 +58,7 @@
             <td class="px-4 py-3 font-medium text-gray-900">{{ p.protocol_number }}</td>
             <td class="px-4 py-3">
               <span class="px-2 py-0.5 rounded text-xs font-medium" :class="typeClass(p.training_type?.code)">
-                {{ p.training_type?.name_short ?? '—' }}
+                {{ courseShort(p.course_variant, p.training_type) || '—' }}
               </span>
             </td>
             <td class="px-4 py-3 text-gray-600">{{ p.organization?.name ?? '—' }}</td>
@@ -81,6 +81,7 @@
 </template>
 
 <script setup>
+import { courseShort } from '@/utils/promActs'
 import { ref, onMounted } from 'vue'
 import api from '@/services/api'
 import Badge from '@/components/Badge.vue'
@@ -138,7 +139,6 @@ function typeClass(code) {
     biot: 'bg-blue-100 text-blue-700',
     ptm: 'bg-orange-100 text-orange-700',
     prombez: 'bg-purple-100 text-purple-700',
-    gpm:     'bg-indigo-100 text-indigo-700',
   }[code] ?? 'bg-gray-100 text-gray-600'
 }
 </script>

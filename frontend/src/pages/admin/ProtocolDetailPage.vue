@@ -39,6 +39,17 @@
                 <option v-for="b in batches" :key="b.id" :value="b.id">{{ b.code }} · {{ b.name }}</option>
               </select>
             </div>
+            <div v-if="batchDisciplines.length > 1 || form.discipline_id" class="sm:col-span-2">
+              <label class="block text-xs text-gray-500 mb-1" for="pd-disc">Дисциплина потока</label>
+              <select id="pd-disc" v-model="form.discipline_id" :disabled="!isDraft" class="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm disabled:bg-gray-50 disabled:text-gray-500">
+                <option value="">Все дисциплины потока</option>
+                <option v-for="d in batchDisciplines" :key="d.id" :value="d.id">{{ d.name }}</option>
+              </select>
+              <p class="text-xs text-gray-400 mt-1">
+                «Импорт из потока» возьмёт только сдавших эту дисциплину.
+                <template v-if="isGpmSelected"> Курс ГПМ: в протоколе — только Правила для грузоподъёмных механизмов, в удостоверении — «ГПМ (Грузоподъемные механизмы)».</template>
+              </p>
+            </div>
             <div>
               <label class="block text-xs text-gray-500 mb-1">Номер протокола *</label>
               <input v-model="form.protocol_number" type="text" :disabled="!isDraft" class="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm disabled:bg-gray-50" placeholder="Напр. №b62" />
@@ -341,7 +352,7 @@
 </template>
 
 <script setup>
-import { ref, computed, onMounted } from 'vue'
+import { ref, computed, onMounted, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import api from '@/services/api'
 import { appConfig } from '@/services/appConfig'
@@ -403,6 +414,26 @@ const form = ref({
   check_type: '',
   validity_years_override: null,
   staff_category: null,
+  discipline_id: '',
+})
+
+// Дисциплины выбранного потока: протокол можно оформить по одной из них
+// (ПромБез и ГПМ в одном потоке — разные протоколы).
+const allDisciplines = ref([])
+const batchDisciplines = computed(() => {
+  const b = batches.value.find(x => x.id === form.value.batch_id)
+  if (!b) return []
+  const byId = new Map(allDisciplines.value.map(d => [String(d.id), d]))
+  return (b.discipline_ids || []).map(id => byId.get(String(id))).filter(Boolean)
+})
+watch(() => form.value.batch_id, () => {
+  if (form.value.discipline_id && !batchDisciplines.value.some(d => d.id === form.value.discipline_id)) {
+    form.value.discipline_id = ''
+  }
+})
+const isGpmSelected = computed(() => {
+  const d = allDisciplines.value.find(x => x.id === form.value.discipline_id)
+  return selectedTrainingType.value?.code === 'prombez' && /гпм|грузоподъ/i.test(`${d?.name || ''} ${d?.code || ''}`)
 })
 
 const newMember = ref({ role: 'member', admin_user_id: '', position_title: '' })
@@ -491,6 +522,7 @@ async function loadProtocol() {
     check_type: res.data.check_type ?? '',
     validity_years_override: res.data.validity_years_override ?? null,
     staff_category: res.data.staff_category ?? null,
+    discipline_id: res.data.discipline_id ?? '',
   })
 }
 
@@ -500,6 +532,7 @@ onMounted(async () => {
     api.get('/admin/batches'),
     api.get('/admin/protocols/commission-candidates'),
   ])
+  try { allDisciplines.value = (await api.get('/admin/disciplines')).data } catch {}
   trainingTypes.value = ttRes.data
   batches.value = batchRes.data
   commissionCandidates.value = candRes.data
@@ -539,6 +572,7 @@ async function saveMainForm() {
     if (!payload.organization_id) delete payload.organization_id
     if (!payload.order_date) delete payload.order_date
     if (!payload.check_type) delete payload.check_type
+    payload.discipline_id = payload.discipline_id || null
     if (isNew.value) {
       const res = await api.post('/admin/protocols', payload)
       // Load protocol BEFORE router.replace so protocol.value is non-null when

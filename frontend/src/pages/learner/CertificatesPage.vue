@@ -67,13 +67,13 @@
       >
         <div class="cert__main">
           <div class="cert__chips">
-            <span class="type-chip" :class="typeClass(c.training_type?.code)">{{ c.training_type?.name_short ?? 'Удостоверение' }}</span>
+            <span class="type-chip" :class="typeClass(c.training_type?.code)">{{ courseShort(c.course_variant, c.training_type) || 'Удостоверение' }}</span>
             <span class="state-chip">
               <component :is="STATE[certState(c.valid_until)].icon" :size="13" :stroke-width="2.4" />
               {{ STATE[certState(c.valid_until)].label }}
             </span>
           </div>
-          <div class="cert__name">{{ c.training_type?.name_ru ?? 'Проверка знаний' }}</div>
+          <div class="cert__name">{{ courseName(c.course_variant, c.training_type) || 'Проверка знаний' }}</div>
           <div class="cert__meta">
             <span>№ <span class="font-mono">{{ c.certificate_number }}</span></span>
             <span>до {{ formatDate(c.valid_until) }}</span>
@@ -158,6 +158,7 @@
 </template>
 
 <script setup>
+import { courseName, courseShort } from '@/utils/promActs'
 import { ref, onMounted, nextTick } from 'vue'
 import QRCode from 'qrcode'
 import api from '@/services/api'
@@ -362,7 +363,6 @@ function typeClass(code) {
     biot: 'bg-blue-100 text-blue-700',
     ptm: 'bg-orange-100 text-orange-700',
     prombez: 'bg-purple-100 text-purple-700',
-    gpm:     'bg-indigo-100 text-indigo-700',
   }[code] ?? 'bg-gray-100 text-gray-600'
 }
 </script>

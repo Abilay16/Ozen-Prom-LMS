@@ -32,11 +32,24 @@ class Certificate(Base):
     issued_date: Mapped[date] = mapped_column(Date, nullable=False)
     valid_until: Mapped[date | None] = mapped_column(Date)
     is_renewal: Mapped[bool] = mapped_column(Boolean, default=False)
+    # Курс со своим бланком ('gpm'): название курса в удостоверении берётся
+    # из app.services.course_variants, а не из вида обучения.
+    course_variant: Mapped[str | None] = mapped_column(String(16))
     pdf_path: Mapped[str | None] = mapped_column(String(512))
     qr_code_path: Mapped[str | None] = mapped_column(String(512))
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=lambda: datetime.now(timezone.utc)
     )
+
+    @property
+    def course_name(self) -> str | None:
+        from app.services.course_variants import course_name
+        return course_name(self.course_variant)
+
+    @property
+    def course_short(self) -> str | None:
+        from app.services.course_variants import course_short
+        return course_short(self.course_variant)
 
     # Relationships
     training_type: Mapped["TrainingType"] = relationship("TrainingType", lazy="joined")  # noqa

@@ -45,6 +45,9 @@ class CertificateOut(BaseModel):
     issued_date: date
     valid_until: Optional[date]
     is_renewal: bool
+    course_variant: Optional[str] = None
+    course_name: Optional[str] = None
+    course_short: Optional[str] = None
     pdf_path: Optional[str]
     photo_url: Optional[str] = None
     created_at: datetime
@@ -257,7 +260,8 @@ async def verify_worker(token: uuid.UUID, db: DB):
             {
                 "id": c.id,
                 "certificate_number": c.certificate_number,
-                "training_type_name": c.training_type.name_short if c.training_type else None,
+                "training_type_name": c.course_short or (c.training_type.name_short if c.training_type else None),
+                "course_variant": c.course_variant,
                 "training_type_code": c.training_type.code if c.training_type else None,
                 "issued_date": c.issued_date,
                 "valid_until": c.valid_until,
@@ -385,6 +389,9 @@ async def verify_certificate(cert_id: UUID, db: DB):
             "name_ru": cert.training_type.name_ru,
             "name_short": cert.training_type.name_short,
         } if cert.training_type else None,
+        "course_variant": cert.course_variant,
+        "course_name": cert.course_name,
+        "course_short": cert.course_short,
         # Kept for backward-compat with older clients
         "training_type_short": cert.training_type.name_short if cert.training_type else None,
         "training_type_code": cert.training_type.code if cert.training_type else None,
@@ -440,6 +447,7 @@ async def verify_certificate_protocol(cert_id: UUID, db: DB):
         "regulatory_docs": proto.regulatory_docs,
         "organization_name": proto.organization.name if proto.organization else (proto.batch.name if proto.batch else None),
         "training_type_code": cert.training_type.code if cert.training_type else None,
+        "course_variant": proto.course_variant,
         "commission_members": [
             {
                 "id": m.id,

@@ -41,7 +41,9 @@ async def list_renewals(
 
     # Последнее удостоверение (по сроку) на пару «сотрудник + вид обучения».
     rn = func.row_number().over(
-        partition_by=(Certificate.user_id, Certificate.training_type_id),
+        # ГПМ — свой курс под ПромБез: продлевается отдельно от ПромБез.
+        partition_by=(Certificate.user_id, Certificate.training_type_id,
+                      func.coalesce(Certificate.course_variant, "")),
         order_by=(Certificate.valid_until.desc().nulls_last(), Certificate.issued_date.desc()),
     ).label("rn")
     latest = (
@@ -100,7 +102,8 @@ async def list_renewals(
             "certificate_number": cert.certificate_number,
             "valid_until": cert.valid_until,
             "days_left": (cert.valid_until - today).days,
-            "training_type": {"id": str(tt.id), "name_short": tt.name_short, "name_ru": tt.name_ru},
+            "training_type": {"id": str(tt.id), "name_short": cert.course_short or tt.name_short,
+                              "name_ru": cert.course_name or tt.name_ru},
             "user": {
                 "id": str(user.id),
                 "full_name": user.full_name,

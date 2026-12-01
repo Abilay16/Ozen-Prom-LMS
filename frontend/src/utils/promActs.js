@@ -1,8 +1,10 @@
-// Протоколы проверки знаний по промышленной безопасности (русские бланки):
-// ПромБез — полный перечень актов с галочками, ГПМ — только свои Правила.
+// Курсы со своим бланком внутри вида обучения (course_variant протокола и
+// удостоверения). ГПМ — курс под ПромБез: тот же бланк, но в протоколе только
+// Правила для грузоподъёмных механизмов, а в удостоверении — свой курс.
 
-/** Виды обучения, которые печатаются на бланке ПромБез. */
-export const PROM_CODES = ['prombez', 'gpm']
+export const COURSE_VARIANTS = {
+  gpm: { name: 'ГПМ (Грузоподъемные механизмы)', short: 'ГПМ' },
+}
 
 const GPM_RULES = 'Правила обеспечения промышленной безопасности при эксплуатации грузоподъёмных механизмов.'
 
@@ -18,7 +20,17 @@ const PROMBEZ_ACTS = [
   'Требования по безопасности объектов систем газоснабжения.',
 ]
 
-/** Строки перечня актов: ГПМ — одна строка без галочки. */
-export function promActs(code) {
-  return code === 'gpm' ? [GPM_RULES] : PROMBEZ_ACTS.map(a => `✓ ${a}`)
+/** Перечень актов в протоколе ПромБез: у ГПМ — одна строка без галочки. */
+export function promActs(variant) {
+  return variant === 'gpm' ? [GPM_RULES] : PROMBEZ_ACTS.map(a => `✓ ${a}`)
+}
+
+/** Название курса в документах: курс-вариант или вид обучения. */
+export function courseName(variant, trainingType) {
+  return COURSE_VARIANTS[variant]?.name || trainingType?.name_ru || ''
+}
+
+/** Краткое название для списков и меток. */
+export function courseShort(variant, trainingType) {
+  return COURSE_VARIANTS[variant]?.short || trainingType?.name_short || ''
 }

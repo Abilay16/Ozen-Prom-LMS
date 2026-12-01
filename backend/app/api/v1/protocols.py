@@ -133,6 +133,7 @@ class ProtocolCreate(BaseModel):
     check_type: Optional[CheckType] = None
     validity_years_override: Optional[int] = None
     staff_category: Optional[StaffCategory] = None
+    discipline_id: Optional[UUID] = None
     commission_members: list[CommissionMemberIn] = []
     participants: list[ParticipantIn] = []
 
@@ -150,6 +151,7 @@ class ProtocolUpdate(BaseModel):
     check_type: Optional[CheckType] = None
     validity_years_override: Optional[int] = None
     staff_category: Optional[StaffCategory] = None
+    discipline_id: Optional[UUID] = None
     status: Optional[ProtocolStatus] = None
 
 
@@ -188,6 +190,8 @@ class ProtocolOut(BaseModel):
     check_type: Optional[CheckType] = None
     validity_years_override: Optional[int] = None
     staff_category: Optional[str] = None
+    discipline_id: Optional[UUID] = None
+    course_variant: Optional[str] = None
     status: ProtocolStatus
     created_at: datetime
     commission_members: list[CommissionMemberOut] = []
@@ -222,7 +226,25 @@ def _load_options():
         selectinload(Protocol.training_type),
         selectinload(Protocol.organization),
         selectinload(Protocol.batch),
+        selectinload(Protocol.discipline),
     )
+
+
+async def _apply_discipline(db, protocol: Protocol) -> None:
+    """Проверить дисциплину протокола и запомнить курс-вариант (ГПМ)."""
+    from app.models.discipline import Discipline
+    from app.services.course_variants import variant_for
+    discipline = None
+    if protocol.discipline_id:
+        discipline = (await db.execute(
+            select(Discipline).where(Discipline.id == protocol.discipline_id)
+        )).scalar_one_or_none()
+        if not discipline:
+            raise HTTPException(status_code=422, detail="Дисциплина не найдена")
+    tt = (await db.execute(
+        select(TrainingType).where(TrainingType.id == protocol.training_type_id)
+    )).scalar_one_or_none() if protocol.training_type_id else None
+    protocol.course_variant = variant_for(discipline, tt.code if tt else None)
 
 
 async def _get_protocol_or_404(protocol_id: UUID, db) -> Protocol:
@@ -291,7 +313,8 @@ async def list_protocols(
 ):
     q = (
         select(Protocol)
-        .options(selectinload(Protocol.training_type), selectinload(Protocol.organization), selectinload(Protocol.batch))
+        .options(selectinload(Protocol.training_type), selectinload(Protocol.organization),
+                 selectinload(Protocol.batch), selectinload(Protocol.discipline))
         .order_by(Protocol.exam_date.desc())
     )
     if training_type_id:
@@ -327,6 +350,8 @@ async def list_protocols(
             "training_type": p.training_type,
             "organization": p.organization,
             "batch": p.batch,
+            "discipline": {"id": p.discipline.id, "name": p.discipline.name} if p.discipline else None,
+            "course_variant": p.course_variant,
             "exam_date": p.exam_date,
             "status": p.status,
         })
@@ -364,8 +389,10 @@ async def create_protocol(data: ProtocolCreate, db: DB, admin: CurrentSuperAdmin
         check_type=data.check_type,
         validity_years_override=data.validity_years_override,
         staff_category=data.staff_category,
+        discipline_id=data.discipline_id,
         created_by_id=admin.id,
     )
+    await _apply_discipline(db, protocol)
     db.add(protocol)
     await db.flush()  # get protocol.id
 
@@ -461,6 +488,8 @@ async def update_protocol(protocol_id: UUID, data: ProtocolUpdate, db: DB, admin
             raise ConflictError("Нельзя редактировать протокол на подписи или подписанный")
     for field, val in updates.items():
         setattr(protocol, field, val)
+    if {"discipline_id", "training_type_id"} & set(updates):
+        await _apply_discipline(db, protocol)
     await db.commit()
     return await _get_protocol_or_404(protocol_id, db)
 
@@ -764,6 +793,11 @@ async def remove_participant(
 
 # ── Import participants from batch ────────────────────────────────────────────
 
+def _discipline_filter(protocol: Protocol) -> list:
+    """Протокол по одной дисциплине — только сдавшие её."""
+    return [UserCourseAssignment.discipline_id == protocol.discipline_id] if protocol.discipline_id else []
+
+
 @router.post("/{protocol_id}/import-participants")
 async def import_participants_from_batch(protocol_id: UUID, db: DB, admin: CurrentSuperAdmin):
     """
@@ -790,6 +824,7 @@ async def import_participants_from_batch(protocol_id: UUID, db: DB, admin: Curre
         .where(
             UserCourseAssignment.batch_id == protocol.batch_id,
             UserCourseAssignment.status == AssignmentStatus.passed,
+            *_discipline_filter(protocol),
         )
         .distinct()
         .options(selectinload(User.position), selectinload(User.organization))
@@ -813,6 +848,7 @@ async def import_participants_from_batch(protocol_id: UUID, db: DB, admin: Curre
             .where(
                 UserCourseAssignment.batch_id == protocol.batch_id,
                 UserCourseAssignment.status == AssignmentStatus.passed,
+                *_discipline_filter(protocol),
             )
             .group_by(UserCourseAssignment.user_id)
         )
@@ -822,6 +858,9 @@ async def import_participants_from_batch(protocol_id: UUID, db: DB, admin: Curre
             .join(Protocol, Protocol.id == ProtocolParticipant.protocol_id)
             .where(
                 Protocol.training_type_id == protocol.training_type_id,
+                # ПромБез и ГПМ — один вид обучения, но разные документы:
+                # протокол по ПромБез не значит, что ГПМ уже оформлен.
+                Protocol.discipline_id.is_not_distinct_from(protocol.discipline_id),
                 Protocol.id != protocol_id,
                 ProtocolParticipant.result == ParticipantResult.passed,
                 ProtocolParticipant.user_id.in_(list(passed_on)),
@@ -913,7 +952,9 @@ async def _do_issue_certificates(protocol: Protocol, db) -> tuple[list[str], lis
     issued: list[str] = []
     skipped: list[str] = []
 
-    code = training_type.name_short.upper().replace(" ", "") if training_type else "CERT"
+    from app.services.course_variants import course_short
+    short = course_short(protocol.course_variant) or (training_type.name_short if training_type else None)
+    code = short.upper().replace(" ", "") if short else "CERT"
     date_str = protocol.exam_date.strftime("%Y%m%d")
     prefix = f"{code}-{date_str}-"
     # Два протокола одного типа с одной датой экзамена, подписанные
@@ -970,6 +1011,7 @@ async def _do_issue_certificates(protocol: Protocol, db) -> tuple[list[str], lis
             position=participant.position,
             issued_date=issued_date,
             valid_until=valid_until,
+            course_variant=protocol.course_variant,
         )
         db.add(cert)
         issued.append(participant.full_name)

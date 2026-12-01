@@ -62,7 +62,7 @@
           В ходе тестирования были проверены знания работников требований промышленной безопасности в
           соответствии со следующими нормативными правовыми актами и нормативно-техническими документами:
           <ul class="list-none mt-2 mb-2">
-            <li v-for="a in promActs(p.training_type?.code)" :key="a">{{ a }}</li>
+            <li v-for="a in promActs(p.course_variant)" :key="a">{{ a }}</li>
           </ul>
           По результатам проведённого тестирования комиссия оценила уровень знаний работников по вопросам
           промышленной безопасности и установила соответствие их знаний требованиям, предъявляемым к
@@ -367,7 +367,7 @@ import { useRoute, useRouter } from 'vue-router'
 import api from '@/services/api'
 import { appConfig } from '@/services/appConfig'
 import ProtocolKzDocument from '@/components/ProtocolKzDocument.vue'
-import { PROM_CODES, promActs } from '@/utils/promActs'
+import { promActs } from '@/utils/promActs'
 
 const route = useRoute()
 const router = useRouter()
@@ -427,17 +427,17 @@ const SUBTITLE_MAP = {
   biot:    'по безопасности и охране труда работников по курсу «Безопасность и охрана труда» в соответствии с их профессиями',
   ptm:     'по пожарно-техническому минимуму',
   prombez: 'по промышленной безопасности',
-  gpm:     'по промышленной безопасности при эксплуатации грузоподъёмных механизмов',
   elektro: 'по электробезопасности',
 }
 const protocolSubtitle = computed(() => {
   const tt = p.value?.training_type
   if (!tt) return ''
+  if (p.value.course_variant === 'gpm') return 'по промышленной безопасности при эксплуатации грузоподъёмных механизмов'
   return SUBTITLE_MAP[tt.code] || tt.name_ru
 })
 
 const isKzCorp = computed(() => appConfig.protocol_style === 'kz_corp')
-const isPromBez = computed(() => PROM_CODES.includes(p.value?.training_type?.code))
+const isPromBez = computed(() => p.value?.training_type?.code === 'prombez')
 const isPtm = computed(() => p.value?.training_type?.code === 'ptm')
 
 function initials(fullName) {

@@ -65,6 +65,13 @@ class Protocol(Base):
     # 'itr' | 'workers' — для кого протокол. Бланки у ИТР и рабочих разные
     # (корпоративные формы), а у ПТМ срок от категории не зависит.
     staff_category: Mapped[str | None] = mapped_column(String(16))
+    # Дисциплина потока, которую оформляет протокол (в потоке их бывает
+    # несколько с одним видом обучения — ПромБез и ГПМ). NULL — все.
+    discipline_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("disciplines.id", ondelete="SET NULL")
+    )
+    # Курс со своим бланком внутри вида обучения ('gpm') — см. course_variants.
+    course_variant: Mapped[str | None] = mapped_column(String(16))
     status: Mapped[ProtocolStatus] = mapped_column(
         SAEnum(ProtocolStatus, name="protocolstatus"), default=ProtocolStatus.draft
     )
@@ -79,6 +86,7 @@ class Protocol(Base):
     training_type: Mapped["TrainingType"] = relationship("TrainingType", lazy="joined")  # noqa
     organization: Mapped["Organization"] = relationship("Organization")  # noqa
     batch: Mapped["TrainingBatch"] = relationship("TrainingBatch")  # noqa
+    discipline: Mapped["Discipline"] = relationship("Discipline")  # noqa
     commission_members: Mapped[list["ProtocolCommissionMember"]] = relationship(
         "ProtocolCommissionMember", back_populates="protocol",
         cascade="all, delete-orphan", order_by="ProtocolCommissionMember.sort_order"
