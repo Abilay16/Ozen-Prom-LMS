@@ -29,11 +29,12 @@ class ExportService:
     def __init__(self, db: AsyncSession):
         self.db = db
 
-    async def export_logins_passwords(self, batch_id: UUID) -> Workbook:
+    async def export_logins_passwords(self, batch_id: UUID, organization_id: UUID | None = None) -> Workbook:
         wb = Workbook()
         ws = wb.active
         ws.title = "Доступы"
-        _style_header(ws, ["№", "ФИО", "Таб. №", "Логин", "Пароль", "Организация", "Должность", "Курсы в потоке"])
+        _style_header(ws, ["№", "ФИО", "Таб. №", "Логин", "Пароль", "Организация", "Отдел", "Должность",
+                           "Курсы в потоке"])
 
         # Состав потока — по назначениям: и загруженные из Excel, и добавленные
         # вручную, и пришедшие повторно (раньше брались только строки
@@ -49,7 +50,7 @@ class ExportService:
         )
         people: dict = {}
         for a in result.scalars().all():
-            if a.user is None:
+            if a.user is None or (organization_id and a.user.organization_id != organization_id):
                 continue
             entry = people.setdefault(a.user.id, {"user": a.user, "courses": []})
             if a.course:
@@ -68,6 +69,7 @@ class ExportService:
                 u.login,
                 u.plain_password or "прежний",
                 u.organization.name if u.organization else "",
+                u.department or "",
                 u.position_raw or "",
                 ", ".join(sorted(e["courses"])),
             ])

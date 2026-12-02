@@ -77,6 +77,34 @@ class Settings(BaseSettings):
     # Широкий логотип для шапки документов (ORG_LOGO_URL — квадратный знак).
     ORG_DOC_LOGO_URL: str = ""
 
+    # ─── Сотрудники из ASBR (корпоративная установка) ─────────────────────
+    # Пусто — интеграция выключена (ozenlms). Ключ только в .env сервера.
+    ASBR_API_URL: str = ""            # https://asbr.omg.kmg.kz/api/v1/mobile
+    ASBR_API_KEY: str = ""
+    # Какие организации ASBR загружать: «id=код=название», через запятую.
+    # Код — начало логина сотрудника (ngdu1-1812). Название и код потом
+    # можно поменять на странице «Сотрудники ӨМГ», здесь — только для первого
+    # создания организации. Подрядчики, ТОО и КУЦ сюда не входят.
+    ASBR_COMPANIES: str = (
+        "2=omg=АО «ОзенМунайГаз»,8=ngdu1=НГДУ-1,17=ngdu2=НГДУ-2,18=ngdu3=НГДУ-3,19=ngdu4=НГДУ-4,"
+        "12=uat=УАТ,31=ubr=УБР,3=uos1=УОС-1,7=uos2=УОС-2,13=uos3=УОС-3,16=uos5=УОС-5,"
+        "20=upnipo=УПНиПО,32=uptoiko=УПТОиКО,11=urnoitk=УРНОиТК,14=utt=УТТ,24=uhie=УХиЭ,21=uen=УЭН"
+    )
+    # Ежедневная синхронизация: час по местному времени (UTC+5).
+    ASBR_SYNC_HOUR: int = 3
+
+    @property
+    def asbr_enabled(self) -> bool:
+        return bool(self.ASBR_API_URL and self.ASBR_API_KEY)
+
+    def asbr_companies(self) -> dict[int, tuple[str, str]]:
+        out = {}
+        for part in self.ASBR_COMPANIES.split(","):
+            bits = [b.strip() for b in part.split("=", 2)]
+            if len(bits) == 3 and bits[0].isdigit():
+                out[int(bits[0])] = (bits[1].lower(), bits[2])
+        return out
+
     def public_config(self) -> dict:
         return {
             "org_short_name": self.ORG_SHORT_NAME,
@@ -100,6 +128,7 @@ class Settings(BaseSettings):
             "org_training_center_kz": self.ORG_TRAINING_CENTER_KZ,
             "org_city_kz": self.ORG_CITY_KZ,
             "org_doc_logo_url": self.ORG_DOC_LOGO_URL,
+            "asbr_enabled": self.asbr_enabled,
         }
 
 

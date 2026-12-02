@@ -1,4 +1,6 @@
-from contextlib import asynccontextmanager
+import asyncio
+import logging
+from contextlib import asynccontextmanager, suppress
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
@@ -25,6 +27,21 @@ async def _seed_training_types(session: AsyncSession) -> None:
         await session.commit()
 
 
+async def _asbr_schedule_loop() -> None:
+    """Ночная синхронизация сотрудников с ASBR (корпоративная установка).
+    Проверка раз в 10 минут; запустит один воркер — второй упрётся в
+    advisory-lock или увидит, что сегодня уже запускали."""
+    from sqlalchemy.ext.asyncio import async_sessionmaker
+    from app.services.asbr.sync import maybe_run_scheduled
+    factory = async_sessionmaker(engine, expire_on_commit=False)
+    while True:
+        await asyncio.sleep(600)
+        try:
+            await maybe_run_scheduled(factory)
+        except Exception:  # noqa: BLE001 — цикл не должен умирать
+            logging.getLogger(__name__).exception("ASBR scheduled sync failed")
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     # Startup — schema is managed exclusively by Alembic now
@@ -33,8 +50,13 @@ async def lifespan(app: FastAPI):
     # for why that matters.
     async with AsyncSession(engine) as session:
         await _seed_training_types(session)
+    task = asyncio.create_task(_asbr_schedule_loop()) if settings.asbr_enabled else None
     yield
     # Shutdown
+    if task:
+        task.cancel()
+        with suppress(asyncio.CancelledError):
+            await task
     await engine.dispose()
 
 

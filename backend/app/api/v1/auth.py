@@ -1,3 +1,4 @@
+import re
 from datetime import datetime, timezone
 from typing import Optional
 
@@ -36,6 +37,25 @@ class TokenResponse(BaseModel):
 
 class RefreshRequest(BaseModel):
     refresh_token: str
+
+
+async def _find_learner_fallback(db, key: str):
+    """Логины вида «ngdu1-1812»: набирают и «ngdu1 1812», «NGDU1_1812». И после
+    перевода в другое ПСП пускает по прежнему логину, если его никому не
+    отдали (old_logins)."""
+    variants = [key]
+    dashed = re.sub(r"[\s_./]+", "-", key).strip("-")
+    if dashed != key:
+        variants.append(dashed)
+    for v in variants[1:]:
+        u = (await db.execute(select(User).where(func.lower(User.login) == v).limit(1))).scalar_one_or_none()
+        if u:
+            return u
+    for v in variants:
+        found = (await db.execute(select(User).where(User.old_logins.any(v)).limit(2))).scalars().all()
+        if len(found) == 1:
+            return found[0]
+    return None
 
 
 @router.post("/login", response_model=TokenResponse)
@@ -89,6 +109,8 @@ async def login(body: LoginRequest, db: DB):
         .order_by((User.login == key).desc()).limit(1)
     )
     user = result.scalar_one_or_none()
+    if user is None:
+        user = await _find_learner_fallback(db, key)
     if user and user.is_active and await password_ok(user.password_hash):
         rate_limit.reset(body.login)
         # Save values before commit

@@ -13,11 +13,13 @@ async def export_logins_passwords(
     db: DB,
     admin: CurrentAdmin,
     batch_id: UUID = Query(...),
+    organization_id: UUID | None = Query(None),
 ):
-    """Export #1: logins and (initial) passwords for a batch."""
+    """Export #1: logins and (initial) passwords for a batch — целиком или по
+    одному ПСП (корпоративная установка рассылает доступы кадрам каждого ПСП)."""
     from app.services.exports.export_service import ExportService
     service = ExportService(db)
-    workbook = await service.export_logins_passwords(batch_id)
+    workbook = await service.export_logins_passwords(batch_id, organization_id)
 
     stream = io.BytesIO()
     workbook.save(stream)

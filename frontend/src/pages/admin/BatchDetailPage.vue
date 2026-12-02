@@ -144,8 +144,28 @@
     </div>
 
     <template v-if="canEdit">
+    <!-- Корпоративная установка: люди — из справочника ӨМГ (ASBR) -->
+    <div v-if="appConfig.asbr_enabled" class="card mb-4">
+      <h2 class="font-semibold mb-1">Сотрудники потока</h2>
+      <p class="text-sm text-gray-500 mb-3">
+        Из справочника ӨМГ: поиском, целым отделом или списком табельных. Учётная запись создаётся при
+        первом обучении (логин — код ПСП и табельный, напр. <span class="font-mono">ngdu1-1812</span>) и
+        остаётся за человеком при переводе.
+      </p>
+      <div class="flex flex-wrap items-center gap-3">
+        <button @click="asbrModal = true" class="btn-primary">+ Сотрудники ӨМГ</button>
+        <span class="text-gray-300">|</span>
+        <select v-model="credOrg" class="input-field w-auto text-sm" aria-label="ПСП для выгрузки">
+          <option value="">Все ПСП</option>
+          <option v-for="o in batchOrgs" :key="o.id" :value="o.id">{{ o.name }}</option>
+        </select>
+        <button @click="downloadCredentials" class="btn-secondary text-sm">Логины и пароли (Excel)</button>
+      </div>
+    </div>
+    <AsbrPickModal v-if="appConfig.asbr_enabled" v-model="asbrModal" :batch-id="batchId" @added="onAsbrAdded" />
+
     <!-- Excel format hint -->
-    <div class="card mb-4 bg-blue-50 border border-blue-200">
+    <div v-if="!appConfig.asbr_enabled" class="card mb-4 bg-blue-50 border border-blue-200">
       <div class="text-sm font-semibold text-blue-800 mb-1">Формат Excel-файла</div>
       <div class="text-sm text-blue-700">
         Колонки: <strong>ФИО</strong> | <strong>Таб. №</strong> | <strong>Должность</strong> | <strong>{{ appConfig.org_auto_create ? 'Организация' : 'ПСП' }}</strong><br/>
@@ -156,7 +176,7 @@
     </div>
 
     <!-- Step 1: Upload Excel or add manually -->
-    <div class="card mb-4">
+    <div v-if="!appConfig.asbr_enabled" class="card mb-4">
       <h2 class="font-semibold mb-3">1. Добавить сотрудников</h2>
       <div class="flex items-center gap-3 flex-wrap">
         <input ref="fileInput" type="file" accept=".xlsx,.xls" class="hidden" @change="onFileSelect" />
@@ -376,6 +396,7 @@ import { useToast, apiErrorMessage } from '@/composables/useToast'
 import Modal from '@/components/Modal.vue'
 import Badge from '@/components/Badge.vue'
 import { useRole } from '@/composables/useRole'
+import AsbrPickModal from '@/components/AsbrPickModal.vue'
 
 const toast = useToast()
 const { canEdit } = useRole()
@@ -519,6 +540,24 @@ async function savePick() {
   }
 }
 
+// ── Сотрудники ӨМГ (корпоративная установка) ──
+const asbrModal = ref(false)
+const credOrg = ref('')
+const batchOrgs = ref([])
+async function loadBatchOrgs() {
+  if (!appConfig.asbr_enabled) return
+  try {
+    const { data } = await api.get('/admin/asbr/status')
+    const { data: members } = await api.get('/admin/progress', { params: { batch_id: batchId, limit: 5000 } })
+    const names = new Set(members.map(r => r.user?.organization_name).filter(Boolean))
+    batchOrgs.value = data.organizations.filter(o => names.has(o.name))
+  } catch {}
+}
+async function onAsbrAdded() {
+  await refreshBatch()  // и статистика потока, и статус «черновик → активен»
+  await loadBatchOrgs()
+}
+
 // Шапка: даты и правка потока
 const dmy = iso => (iso || '').split('-').reverse().join('.')
 const periodLabel = computed(() => {
@@ -590,6 +629,7 @@ async function addUserManually() {
 }
 
 onMounted(async () => {
+  loadBatchOrgs()
   const { data } = await api.get(`/admin/batches/${batchId}`)
   batch.value = data
   if (data.status === 'completed') {
@@ -659,13 +699,15 @@ async function confirmImport() {
 
 async function downloadCredentials() {
   try {
-    const { data } = await api.get(`/admin/exports/logins-passwords?batch_id=${batchId}`, {
+    const org = batchOrgs.value.find(o => o.id === credOrg.value)
+    const { data } = await api.get('/admin/exports/logins-passwords', {
+      params: { batch_id: batchId, organization_id: credOrg.value || undefined },
       responseType: 'blob',
     })
     const url = URL.createObjectURL(data)
     const a = document.createElement('a')
     a.href = url
-    a.download = `credentials_${batchId}.xlsx`
+    a.download = `Логины ${batch.value?.code || ''}${org ? ' ' + org.name : ''}.xlsx`.replace(/\s+/g, ' ')
     document.body.appendChild(a)
     a.click()
     document.body.removeChild(a)

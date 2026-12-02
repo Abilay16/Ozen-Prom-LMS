@@ -92,7 +92,7 @@ import { ref, computed, watch } from 'vue'
 import { RouterView, RouterLink, useRouter, useRoute } from 'vue-router'
 import {
   Award, BookOpen, CalendarClock, ClipboardList, Download, FolderOpen, LayoutDashboard, LogOut, Menu,
-  Stethoscope, Tags, TrendingUp, UserCheck, Users, X,
+  RefreshCw, Stethoscope, Tags, TrendingUp, UserCheck, Users, X,
 } from 'lucide-vue-next'
 import { useRole } from '@/composables/useRole'
 import { appConfig } from '@/services/appConfig'
@@ -129,6 +129,7 @@ const menu = computed(() => {
       { to: '/admin/batches', label: 'Потоки обучения', icon: FolderOpen },
       renewals,
       { to: '/admin/users', label: 'Пользователи', icon: Users },
+      ...(appConfig.asbr_enabled ? [{ to: '/admin/asbr', label: 'Сотрудники ӨМГ', icon: RefreshCw }] : []),
     ],
     [
       { to: '/admin/disciplines', label: 'Дисциплины', icon: Tags },

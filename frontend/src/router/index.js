@@ -50,6 +50,7 @@ const router = createRouter({
         { path: '', redirect: '/admin/dashboard' },
         { path: 'dashboard', name: 'admin-dashboard', component: () => import('@/pages/admin/DashboardPage.vue') },
         { path: 'users', name: 'admin-users', component: () => import('@/pages/admin/UsersPage.vue') },
+        { path: 'asbr', name: 'admin-asbr', component: () => import('@/pages/admin/AsbrPage.vue') },
         { path: 'organizations', name: 'admin-orgs', component: () => import('@/pages/admin/OrganizationsPage.vue') },
         { path: 'batches', name: 'admin-batches', component: () => import('@/pages/admin/BatchesPage.vue') },
         { path: 'batches/:id', name: 'admin-batch-detail', component: () => import('@/pages/admin/BatchDetailPage.vue') },

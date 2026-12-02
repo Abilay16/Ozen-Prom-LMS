@@ -15,6 +15,7 @@ from app.models.protocol import Protocol, ProtocolCommissionMember, ProtocolPart
 from app.models.certificate import Certificate
 from app.models.user_document import UserDocument
 from app.models.medical_exam import MedicalExam
+from app.models.asbr import AsbrEmployee, AsbrSyncRun
 
 __all__ = [
     "Organization", "User", "AdminUser",
@@ -30,4 +31,5 @@ __all__ = [
     "Certificate",
     "UserDocument",
     "MedicalExam",
+    "AsbrEmployee", "AsbrSyncRun",
 ]

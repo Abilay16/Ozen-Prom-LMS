@@ -31,6 +31,8 @@ export const appConfig = reactive({
   org_training_center_kz: '',
   org_city_kz: '',
   org_doc_logo_url: '',
+  // Корпоративная установка: сотрудники ӨМГ из ASBR
+  asbr_enabled: false,
 })
 
 export async function loadAppConfig() {

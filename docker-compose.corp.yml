@@ -2,6 +2,12 @@
 #   docker compose -f docker-compose.prod.yml -f docker-compose.corp.yml up -d --build
 # Отличия: свой nginx-конфиг (HTTP во внутренней сети), только порт 80.
 services:
+  backend:
+    # Справочник сотрудников ӨМГ (ASBR) — строго по внутреннему адресу:
+    # запросы не уходят наружу, а HTTPS проверяется по имени сертификата.
+    extra_hosts:
+      - "asbr.omg.kmg.kz:10.28.222.110"
+
   nginx:
     ports: !override
       - "80:80"

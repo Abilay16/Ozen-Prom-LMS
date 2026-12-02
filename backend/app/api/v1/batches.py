@@ -439,28 +439,23 @@ class AddExistingUsers(BaseModel):
     user_ids: list[UUID]
 
 
-@router.post("/{batch_id}/add-users")
-async def add_existing_users(batch_id: UUID, body: AddExistingUsers, db: DB, admin: CurrentSuperAdmin):
-    """Добавить в поток уже существующих сотрудников (из списка «Продление»):
-    каждому назначаются курсы дисциплин потока по его должности."""
-    from app.models.user import User
+async def add_users_to_batch(db, batch: TrainingBatch, users: list) -> dict:
+    """Назначить сотрудникам курсы всех дисциплин потока по их должности.
+    Кто уже в потоке по всем дисциплинам — пропускается; отключённые
+    включаются."""
     from app.models.assignment import UserCourseAssignment, AssignmentStatus
     from app.services.positions.normalizer import normalize_position, find_course_for_position
 
-    batch = (await db.execute(select(TrainingBatch).where(TrainingBatch.id == batch_id))).scalar_one_or_none()
-    if not batch:
-        raise NotFoundError("Поток не найден")
     disciplines = (await db.execute(
         select(Discipline).where(Discipline.id.in_(batch.discipline_ids or []))
     )).scalars().all() if batch.discipline_ids else []
     if not disciplines:
         raise HTTPException(status_code=422, detail="У потока не выбраны виды обучения")
 
-    users = (await db.execute(select(User).where(User.id.in_(body.user_ids)))).scalars().all()
     in_batch = {}
     for uid, did in (await db.execute(
         select(UserCourseAssignment.user_id, UserCourseAssignment.discipline_id)
-        .where(UserCourseAssignment.batch_id == batch_id)
+        .where(UserCourseAssignment.batch_id == batch.id)
     )).all():
         in_batch.setdefault(uid, set()).add(did)
 
@@ -485,11 +480,28 @@ async def add_existing_users(batch_id: UUID, body: AddExistingUsers, db: DB, adm
                 got += 1
         if got:
             added += 1
+            in_batch.setdefault(user.id, set()).update(d.id for d in todo)
         else:
             no_course.append(user.full_name)
+    # Люди в потоке есть — он больше не черновик (как после загрузки Excel).
+    if added and batch.status == BatchStatus.draft:
+        batch.status = BatchStatus.completed
     await db.flush()
-    return {"added": added, "already": already, "no_course": no_course,
-            "not_found": len(body.user_ids) - len(users)}
+    return {"added": added, "already": already, "no_course": no_course}
+
+
+@router.post("/{batch_id}/add-users")
+async def add_existing_users(batch_id: UUID, body: AddExistingUsers, db: DB, admin: CurrentSuperAdmin):
+    """Добавить в поток уже существующих сотрудников (из списка «Продление»
+    или поиском по базе)."""
+    from app.models.user import User
+
+    batch = (await db.execute(select(TrainingBatch).where(TrainingBatch.id == batch_id))).scalar_one_or_none()
+    if not batch:
+        raise NotFoundError("Поток не найден")
+    users = (await db.execute(select(User).where(User.id.in_(body.user_ids)))).scalars().all()
+    result = await add_users_to_batch(db, batch, users)
+    return {**result, "not_found": len(body.user_ids) - len(users)}
 
 
 class AddDisciplines(BaseModel):
