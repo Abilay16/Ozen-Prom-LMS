@@ -7,6 +7,9 @@
         <div v-if="batch" class="flex items-center gap-2 mb-1">
           <span class="batch-code">{{ batch.code }}</span>
           <span v-if="periodLabel" class="text-sm text-gray-500">{{ periodLabel }}</span>
+          <span v-if="categoriesOn && batch.staff_category" class="text-xs px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-700">
+            {{ batch.staff_category === 'itr' ? 'ИТР' : 'Рабочие' }}
+          </span>
         </div>
         <h1 class="text-2xl font-bold">{{ batch?.name || 'Загрузка...' }}</h1>
       </div>
@@ -31,6 +34,15 @@
             <label class="text-sm font-medium text-gray-700" for="be-exam">Экзамен</label>
             <input id="be-exam" v-model="editForm.exam_date" type="date" class="input-field mt-1" :min="editForm.start_date || undefined" />
           </div>
+        </div>
+        <div v-if="categoriesOn">
+          <label class="text-sm font-medium text-gray-700" for="be-cat">Категория слушателей</label>
+          <select id="be-cat" v-model="editForm.staff_category" class="input-field mt-1">
+            <option value="">не указана</option>
+            <option value="itr">ИТР</option>
+            <option value="workers">Рабочие</option>
+          </select>
+          <p class="text-xs text-gray-400 mt-1">Сменить можно и потом: кто ещё не начал, получит курс новой категории.</p>
         </div>
       </div>
       <template #footer>
@@ -541,6 +553,7 @@ async function savePick() {
 }
 
 // ── Сотрудники ӨМГ (корпоративная установка) ──
+const categoriesOn = appConfig.protocol_style === 'kz_corp'
 const asbrModal = ref(false)
 const credOrg = ref('')
 const batchOrgs = ref([])
@@ -571,20 +584,22 @@ const editModal = ref(false)
 const savingEdit = ref(false)
 const editForm = ref({ name: '', start_date: '', exam_date: '' })
 function openEdit() {
-  editForm.value = { name: batch.value.name, start_date: batch.value.start_date || '', exam_date: batch.value.exam_date || '' }
+  editForm.value = { name: batch.value.name, start_date: batch.value.start_date || '', exam_date: batch.value.exam_date || '',
+    staff_category: batch.value.staff_category || '' }
   editModal.value = true
 }
 async function saveEdit() {
   savingEdit.value = true
   try {
-    await api.patch(`/admin/batches/${batchId}`, {
+    const { data } = await api.patch(`/admin/batches/${batchId}`, {
       name: editForm.value.name,
       start_date: editForm.value.start_date || null,
       exam_date: editForm.value.exam_date || null,
+      ...(categoriesOn ? { staff_category: editForm.value.staff_category || null } : {}),
     })
-    batch.value = (await api.get(`/admin/batches/${batchId}`)).data
+    await refreshBatch()
     editModal.value = false
-    toast.success('Сохранено')
+    toast.success(data.switched ? `Сохранено. Курс сменился у ${data.switched} чел.` : 'Сохранено')
   } catch (e) {
     toast.error(apiErrorMessage(e))
   } finally {

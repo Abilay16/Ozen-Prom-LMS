@@ -430,7 +430,15 @@ watch(() => form.value.batch_id, () => {
   if (form.value.discipline_id && !batchDisciplines.value.some(d => d.id === form.value.discipline_id)) {
     form.value.discipline_id = ''
   }
+  applyBatchCategory()
 })
+// Категория потока (ИТР / рабочие) — сразу в новый протокол: через тот же
+// выбор, что и вручную, чтобы вместе с ней встал и срок.
+function applyBatchCategory() {
+  if (!isNew.value) return
+  const cat = batches.value.find(x => x.id === form.value.batch_id)?.staff_category
+  if (cat && validityCategoryOptions.value.some(o => o.key === cat)) categoryKey.value = cat
+}
 const isGpmSelected = computed(() => {
   const d = allDisciplines.value.find(x => x.id === form.value.discipline_id)
   return selectedTrainingType.value?.code === 'prombez' && /гпм|грузоподъ/i.test(`${d?.name || ''} ${d?.code || ''}`)
@@ -558,6 +566,7 @@ function applyTrainingTypeDefaults() {
   // previously selected type — force a fresh pick for the new one.
   form.value.validity_years_override = null
   form.value.staff_category = null
+  applyBatchCategory()
 }
 
 async function saveMainForm() {

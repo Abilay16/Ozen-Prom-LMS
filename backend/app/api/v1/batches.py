@@ -1,6 +1,6 @@
 from datetime import date
 from uuid import UUID
-from typing import Optional
+from typing import Literal, Optional
 from pydantic import BaseModel
 from fastapi import APIRouter, HTTPException, UploadFile, File
 from sqlalchemy import select
@@ -13,11 +13,15 @@ from app.core.exceptions import ConflictError, NotFoundError
 router = APIRouter()
 
 
+StaffCategory = Literal["itr", "workers"]
+
+
 class BatchCreate(BaseModel):
     # Название необязательно: поток однозначно определяется номером (П-0042),
     # а без названия оно собирается из дисциплин и дат.
     name: Optional[str] = None
     discipline_ids: list[UUID] = []
+    staff_category: Optional[StaffCategory] = None
     notes: Optional[str] = None
     start_date: Optional[date] = None
     exam_date: Optional[date] = None
@@ -25,6 +29,7 @@ class BatchCreate(BaseModel):
 
 class BatchUpdate(BaseModel):
     name: Optional[str] = None
+    staff_category: Optional[StaffCategory] = None
     notes: Optional[str] = None
     start_date: Optional[date] = None
     exam_date: Optional[date] = None
@@ -72,6 +77,7 @@ def _batch_out(b: TrainingBatch, disc_names: list[str]) -> dict:
         "exam_date": b.exam_date,
         "created_at": b.created_at,
         "notes": b.notes,
+        "staff_category": b.staff_category,
     }
 
 
@@ -130,6 +136,7 @@ async def create_batch(body: BatchCreate, db: DB, admin: CurrentSuperAdmin):
         name=name,
         notes=body.notes,
         discipline_ids=[str(did) for did in body.discipline_ids],
+        staff_category=body.staff_category,
         start_date=body.start_date,
         exam_date=body.exam_date,
         created_by_id=admin.id,
@@ -155,7 +162,33 @@ async def update_batch(batch_id: UUID, body: BatchUpdate, db: DB, admin: Current
             setattr(batch, k, data[k])
     if batch.start_date and batch.exam_date and batch.exam_date < batch.start_date:
         raise HTTPException(status_code=422, detail="Дата экзамена раньше начала обучения")
-    return {"ok": True}
+    switched = 0
+    if "staff_category" in data and data["staff_category"] != batch.staff_category:
+        batch.staff_category = data["staff_category"]
+        switched = await _switch_category_courses(db, batch)
+    return {"ok": True, "switched": switched}
+
+
+async def _switch_category_courses(db, batch: TrainingBatch) -> int:
+    """Сменили категорию потока — кто ещё не начинал, получает курс новой
+    категории. Начатые и сданные не трогаем."""
+    from app.models.assignment import UserCourseAssignment, AssignmentStatus
+    from app.models.user import User
+    from app.services.positions.normalizer import normalize_position, find_course_for_position
+    rows = (await db.execute(
+        select(UserCourseAssignment, User.position_raw).join(User, User.id == UserCourseAssignment.user_id)
+        .where(UserCourseAssignment.batch_id == batch.id,
+               UserCourseAssignment.status == AssignmentStatus.assigned)
+    )).all()
+    switched = 0
+    for a, position in rows:
+        course = await find_course_for_position(db, a.discipline_id, normalize_position(position or ""),
+                                                batch.staff_category)
+        if course and course.id != a.course_id:
+            a.course_id = course.id
+            switched += 1
+    await db.flush()
+    return switched
 
 
 @router.get("/{batch_id}")
@@ -413,7 +446,7 @@ async def add_user_manually(batch_id: UUID, body: ManualUserAdd, db: DB, admin: 
     for disc in batch_disciplines:
         if disc.id in in_batch:
             continue
-        course = await find_course_for_position(db, disc.id, norm_position)
+        course = await find_course_for_position(db, disc.id, norm_position, batch.staff_category)
         if course:
             db.add(UserCourseAssignment(
                 user_id=user.id, course_id=course.id,
@@ -471,7 +504,7 @@ async def add_users_to_batch(db, batch: TrainingBatch, users: list) -> dict:
         norm = normalize_position(user.position_raw or "")
         got = 0
         for disc in todo:
-            course = await find_course_for_position(db, disc.id, norm)
+            course = await find_course_for_position(db, disc.id, norm, batch.staff_category)
             if course:
                 db.add(UserCourseAssignment(
                     user_id=user.id, course_id=course.id, discipline_id=disc.id,
@@ -555,7 +588,7 @@ async def add_batch_disciplines(batch_id: UUID, body: AddDisciplines, db: DB, ad
         for disc in disciplines:
             if (user.id, disc.id) in already:
                 continue
-            course = await find_course_for_position(db, disc.id, norm)
+            course = await find_course_for_position(db, disc.id, norm, batch.staff_category)
             if course:
                 db.add(UserCourseAssignment(
                     user_id=user.id, course_id=course.id, discipline_id=disc.id,
@@ -613,7 +646,7 @@ async def rematch_user_courses(batch_id: UUID, user_id: UUID, db: DB, admin: Cur
         disc = (await db.execute(select(Discipline).where(Discipline.id == did))).scalar_one_or_none()
         if not disc:
             continue
-        course = await find_course_for_position(db, disc.id, norm_position)
+        course = await find_course_for_position(db, disc.id, norm_position, batch.staff_category)
         if course:
             db.add(UserCourseAssignment(
                 user_id=user.id, course_id=course.id,

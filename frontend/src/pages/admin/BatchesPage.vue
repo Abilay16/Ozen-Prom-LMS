@@ -28,6 +28,15 @@
             <input id="b-exam" v-model="form.exam_date" type="date" class="input-field mt-1" :min="form.start_date || undefined" />
           </div>
         </div>
+        <div v-if="categoriesOn">
+          <label class="text-sm font-medium text-gray-700" for="b-cat">Категория слушателей</label>
+          <select id="b-cat" v-model="form.staff_category" class="input-field mt-1">
+            <option value="">не указана</option>
+            <option value="itr">ИТР</option>
+            <option value="workers">Рабочие</option>
+          </select>
+          <p class="text-xs text-gray-400 mt-1">Всем в потоке назначится курс этой категории (ИТР или рабочие), должность не важна. Категория попадёт и в протокол.</p>
+        </div>
         <div>
           <label class="text-sm font-medium text-gray-700" for="b-name">Название (необязательно)</label>
           <input id="b-name" v-model="form.name" class="input-field mt-1" :placeholder="autoName" />
@@ -93,6 +102,7 @@ import { ref, computed, onMounted } from 'vue'
 import { RouterLink } from 'vue-router'
 import { FolderOpen } from 'lucide-vue-next'
 import api from '@/services/api'
+import { appConfig } from '@/services/appConfig'
 import { useToast, apiErrorMessage } from '@/composables/useToast'
 import { useConfirm } from '@/composables/useConfirm'
 import Modal from '@/components/Modal.vue'
@@ -110,7 +120,9 @@ const showCreate = ref(false)
 const creating = ref(false)
 const loading = ref(true)
 const search = ref('')
-const emptyForm = () => ({ name: '', discipline_ids: [], notes: '', start_date: '', exam_date: '' })
+const emptyForm = () => ({ name: '', discipline_ids: [], notes: '', start_date: '', exam_date: '', staff_category: '' })
+// ИТР/рабочие с разными курсами — у корпоративного учебного центра.
+const categoriesOn = appConfig.protocol_style === 'kz_corp'
 const form = ref(emptyForm())
 
 const filteredBatches = computed(() => {
@@ -160,6 +172,7 @@ async function createBatch() {
       notes: form.value.notes || null,
       start_date: form.value.start_date || null,
       exam_date: form.value.exam_date || null,
+      staff_category: form.value.staff_category || null,
     })
     toast.success(`Создан поток ${data.code}`)
   } catch (e) {

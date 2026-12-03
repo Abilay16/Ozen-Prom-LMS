@@ -1,5 +1,5 @@
 from uuid import UUID
-from typing import Optional
+from typing import Literal, Optional
 from pydantic import BaseModel
 from fastapi import APIRouter, UploadFile, File, HTTPException
 from sqlalchemy import select, delete
@@ -18,6 +18,7 @@ class CourseCreate(BaseModel):
     description: Optional[str] = None
     target_positions: Optional[str] = None
     duration_hours: Optional[int] = None
+    staff_category: Optional[Literal["itr", "workers"]] = None
 
 
 @router.get("")
@@ -56,7 +57,9 @@ async def update_course(course_id: UUID, data: dict, db: DB, admin: CurrentAdmin
     course = result.scalar_one_or_none()
     if not course:
         raise NotFoundError("Курс не найден")
-    allowed = {"name", "description", "target_positions", "duration_hours", "is_active"}
+    allowed = {"name", "description", "target_positions", "duration_hours", "is_active", "staff_category"}
+    if data.get("staff_category") not in (None, "itr", "workers"):
+        raise HTTPException(status_code=422, detail="Категория — itr, workers или пусто")
     for k, v in data.items():
         if k in allowed:
             setattr(course, k, v)

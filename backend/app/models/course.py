@@ -17,6 +17,9 @@ class Course(Base):
     name: Mapped[str] = mapped_column(String(255), nullable=False)
     description: Mapped[str | None] = mapped_column(Text)
     target_positions: Mapped[str | None] = mapped_column(String(255))  # human-readable note
+    # 'itr' | 'workers' | NULL (для всех). Поток с категорией получает курс
+    # своей категории — должность тогда не важна.
+    staff_category: Mapped[str | None] = mapped_column(String(16))
     duration_hours: Mapped[int | None] = mapped_column(Integer)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
     created_at: Mapped[datetime] = mapped_column(

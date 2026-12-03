@@ -33,9 +33,11 @@ class ImportRowProcessor:
         self.db = db
 
     async def _find_course_for_position(self, discipline_id: UUID, norm_position: str):
-        return await find_course_for_position(self.db, discipline_id, norm_position)
+        return await find_course_for_position(self.db, discipline_id, norm_position,
+                                              getattr(self, "staff_category", None))
 
     async def process_batch(self, batch: TrainingBatch) -> dict:
+        self.staff_category = batch.staff_category
         parser = ImportParserService()
         preview = parser.parse_preview(batch.excel_file_path)
         if "parse_error" in preview:

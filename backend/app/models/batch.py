@@ -37,6 +37,9 @@ class TrainingBatch(Base):
     )
     excel_file_path: Mapped[str | None] = mapped_column(String(512))
     notes: Mapped[str | None] = mapped_column(Text)
+    # Категория слушателей: 'itr' | 'workers' | NULL. Задаёт, курсы какой
+    # категории назначаются, и подставляется в протокол.
+    staff_category: Mapped[str | None] = mapped_column(String(16))
     # List of discipline UUID strings selected for this batch
     discipline_ids: Mapped[list | None] = mapped_column(JSON, default=list)
     created_by_id: Mapped[uuid.UUID | None] = mapped_column(

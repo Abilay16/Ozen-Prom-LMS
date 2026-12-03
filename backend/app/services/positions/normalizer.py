@@ -23,7 +23,8 @@ def positions_match(keyword: str, normalized_position: str) -> bool:
     return kw in normalized_position
 
 
-async def find_course_for_position(db: AsyncSession, discipline_id: UUID, norm_position: str):
+async def find_course_for_position(db: AsyncSession, discipline_id: UUID, norm_position: str,
+                                   staff_category: str | None = None):
     """
     Shared by the Excel import (row_processor.py) and the "add manually"
     endpoint (batches.py) so both use the exact same matching rule: a course
@@ -40,6 +41,12 @@ async def find_course_for_position(db: AsyncSession, discipline_id: UUID, norm_p
         .order_by(Course.name)
     )
     courses = result.scalars().all()
+    # Категория потока (ИТР / рабочие) решает выбор курса раньше должности:
+    # курс своей категории, иначе — курс без категории. Курс чужой категории
+    # не назначается никогда (раньше всем доставался «Рабочие» — он
+    # последний по алфавиту среди курсов «для всех»).
+    own = [c for c in courses if staff_category and c.staff_category == staff_category]
+    courses = own or [c for c in courses if not c.staff_category]
     generic = None
     for course in courses:
         tp = (course.target_positions or "").strip()

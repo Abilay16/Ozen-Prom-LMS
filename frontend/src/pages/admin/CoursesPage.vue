@@ -51,7 +51,16 @@
           <label class="text-sm font-medium text-gray-700">Длительность (ч)</label>
           <input v-model.number="form.duration_hours" type="number" class="input-field mt-1" />
         </div>
-        <div>
+        <div v-if="categoriesOn">
+          <label class="text-sm font-medium text-gray-700" for="c-cat">Категория слушателей</label>
+          <select id="c-cat" v-model="form.staff_category" class="input-field mt-1">
+            <option value="">не указана</option>
+            <option value="itr">ИТР</option>
+            <option value="workers">Рабочие</option>
+          </select>
+          <p class="text-xs text-gray-400 mt-1">Курс назначается потокам этой категории. Без категории — для всех.</p>
+        </div>
+        <div v-if="!categoriesOn">
           <label class="text-sm font-medium text-gray-700">Целевые должности</label>
           <input v-model="form.target_positions" class="input-field mt-1" placeholder="водитель, слесарь, электрик (через запятую)" />
           <p class="text-xs text-gray-400 mt-1">Если поставить пустым — курс достанется всем, кому не подошёл другой курс</p>
@@ -90,6 +99,7 @@
             <td class="px-4 py-3 font-medium">
               {{ c.name }}
               <div v-if="c.target_positions" class="text-xs text-blue-500 mt-0.5">Должн.: {{ c.target_positions }}</div>
+              <div v-if="categoriesOn && c.staff_category" class="text-xs text-indigo-600 mt-0.5">{{ c.staff_category === 'itr' ? 'ИТР' : 'Рабочие' }}</div>
             </td>
             <td class="px-4 py-3">
               {{ c.discipline?.name }}
@@ -117,10 +127,14 @@ import { ref, computed, onMounted } from 'vue'
 import { RouterLink } from 'vue-router'
 import { BookOpen } from 'lucide-vue-next'
 import api from '@/services/api'
+import { appConfig } from '@/services/appConfig'
 import { useToast, apiErrorMessage } from '@/composables/useToast'
 import { useConfirm } from '@/composables/useConfirm'
 import Modal from '@/components/Modal.vue'
 import RowsSkeleton from '@/components/RowsSkeleton.vue'
+
+// ИТР/рабочие с разными курсами — у корпоративного учебного центра.
+const categoriesOn = appConfig.protocol_style === 'kz_corp'
 
 const TABS = [
   { key: 'active', label: 'Действующие' },
@@ -185,13 +199,14 @@ async function switchView(v) {
 
 function openCreate() {
   editing.value = null
-  form.value = { discipline_id: '', name: '', description: '', duration_hours: 8, target_positions: '' }
+  form.value = { discipline_id: '', name: '', description: '', duration_hours: 8, target_positions: '', staff_category: '' }
   modal.value = true
 }
 
 function openEdit(c) {
   editing.value = c
-  form.value = { name: c.name, description: c.description || '', duration_hours: c.duration_hours, target_positions: c.target_positions || '' }
+  form.value = { name: c.name, description: c.description || '', duration_hours: c.duration_hours, target_positions: c.target_positions || '',
+    staff_category: c.staff_category || '' }
   modal.value = true
 }
 
@@ -217,10 +232,11 @@ async function setArchived(c, archived) {
 async function save() {
   saving.value = true
   try {
+    const body = { ...form.value, staff_category: form.value.staff_category || null }
     if (editing.value) {
-      await api.patch(`/admin/courses/${editing.value.id}`, form.value)
+      await api.patch(`/admin/courses/${editing.value.id}`, body)
     } else {
-      await api.post('/admin/courses', form.value)
+      await api.post('/admin/courses', body)
     }
     modal.value = false
     await load()
