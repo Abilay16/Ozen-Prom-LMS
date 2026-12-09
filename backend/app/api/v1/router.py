@@ -30,6 +30,7 @@ api_router.include_router(protocols.router, prefix="/admin/protocols", tags=["Ad
 api_router.include_router(certificates.router, prefix="/admin/certificates", tags=["Admin — Certificates"])
 api_router.include_router(admin_users.router, prefix="/admin/admin-users", tags=["Admin — Commission Users"])
 api_router.include_router(certificates.public_router, prefix="", tags=["Public"])
+api_router.include_router(tests.public_router, prefix="", tags=["Public"])
 
 from app.api.v1 import renewals  # noqa: E402
 api_router.include_router(renewals.router, prefix="/admin/renewals", tags=["Admin — Renewals"])

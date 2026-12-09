@@ -13,7 +13,7 @@ from app.models.attempt import TestAttempt, AttemptStatus
 from app.models.course import Course
 from app.models.material import CourseMaterial
 from app.models.test import Test, TestQuestion
-from app.core.exceptions import NotFoundError, ForbiddenError
+from app.core.exceptions import NotFoundError, ForbiddenError, ValidationError
 
 router = APIRouter()
 
@@ -73,11 +73,12 @@ async def my_courses(db: DB, learner: CurrentLearner):
 
 @router.get("/me/courses/{assignment_id}")
 async def get_course_detail(assignment_id: UUID, db: DB, learner: CurrentLearner):
+    from fastapi.encoders import jsonable_encoder
+    from app.api.v1.tests import course_tests
     result = await db.execute(
         select(UserCourseAssignment)
         .options(
             selectinload(UserCourseAssignment.course).selectinload(Course.materials),
-            selectinload(UserCourseAssignment.course).selectinload(Course.test),
             selectinload(UserCourseAssignment.discipline),
             selectinload(UserCourseAssignment.batch),
             selectinload(UserCourseAssignment.attempts),
@@ -90,15 +91,47 @@ async def get_course_detail(assignment_id: UUID, db: DB, learner: CurrentLearner
     assignment = result.scalar_one_or_none()
     if not assignment:
         raise NotFoundError("Назначение не найдено")
-    return assignment
+    data = jsonable_encoder(assignment)
+    # Тесты на выбор (варианты и языки) — только те, где есть вопросы.
+    tests = [t for t in await course_tests(db, assignment.course_id) if t["question_count"]]
+    titles = {t["id"]: t for t in tests}
+    for a in data.get("attempts") or []:
+        t = titles.get(str(a.get("test_id")))
+        a["test_title"] = t["title"] if t else None
+        a["test_language"] = t["language"] if t else None
+    data["tests"] = tests
+    return data
+
+
+async def _pick_test(db, assignment: UserCourseAssignment, test_id: UUID | None) -> Test:
+    """Тест курса, который выбрал слушатель (вариант и язык).
+    Если у курса один тест с вопросами — выбирать нечего."""
+    from sqlalchemy import func
+    with_questions = (await db.execute(
+        select(Test).join(TestQuestion, TestQuestion.test_id == Test.id)
+        .where(Test.course_id == assignment.course_id)
+        .group_by(Test.id).having(func.count(TestQuestion.id) > 0)
+    )).scalars().all()
+    if not with_questions:
+        raise NotFoundError("Для этого курса нет теста")
+    if test_id is None:
+        if len(with_questions) > 1:
+            raise ValidationError("Выберите тест и язык")
+        return with_questions[0]
+    for t in with_questions:
+        if t.id == test_id:
+            return t
+    raise NotFoundError("Тест не найден в этом курсе")
+
+
+class StartTest(BaseModel):
+    test_id: Optional[UUID] = None
 
 
 @router.post("/me/courses/{assignment_id}/start-test")
-async def start_test(assignment_id: UUID, db: DB, learner: CurrentLearner):
+async def start_test(assignment_id: UUID, db: DB, learner: CurrentLearner, body: Optional[StartTest] = None):
     result = await db.execute(
-        select(UserCourseAssignment)
-        .options(selectinload(UserCourseAssignment.course).selectinload(Course.test))
-        .where(
+        select(UserCourseAssignment).where(
             UserCourseAssignment.id == assignment_id,
             UserCourseAssignment.user_id == learner.id,
         )
@@ -109,11 +142,10 @@ async def start_test(assignment_id: UUID, db: DB, learner: CurrentLearner):
     if assignment.status == AssignmentStatus.passed:
         raise ForbiddenError("Курс уже пройден")
 
-    test = assignment.course.test
-    if not test:
-        raise NotFoundError("Для этого курса нет теста")
+    test = await _pick_test(db, assignment, body.test_id if body else None)
 
-    # Count attempts
+    # Попытки считаются на курс, а не на вариант: смена языка или варианта
+    # не даёт новых попыток.
     att_result = await db.execute(
         select(TestAttempt).where(
             TestAttempt.assignment_id == assignment_id,
@@ -135,6 +167,7 @@ async def start_test(assignment_id: UUID, db: DB, learner: CurrentLearner):
     await db.flush()
 
     # Return questions WITHOUT correct answers
+    from app.api.v1.tests import question_out
     t_result = await db.execute(
         select(Test)
         .options(selectinload(Test.questions).selectinload(TestQuestion.options))
@@ -144,16 +177,11 @@ async def start_test(assignment_id: UUID, db: DB, learner: CurrentLearner):
     return {
         "attempt_id": str(attempt.id),
         "test_id": str(loaded_test.id),
+        "test_title": loaded_test.title,
+        "test_language": loaded_test.language,
         "time_limit_minutes": loaded_test.time_limit_minutes,
         "total_questions": len(loaded_test.questions),
-        "questions": [
-            {
-                "id": str(q.id),
-                "text": q.text,
-                "options": [{"id": str(o.id), "text": o.text} for o in q.options],
-            }
-            for q in loaded_test.questions
-        ],
+        "questions": [question_out(q, with_answers=False) for q in loaded_test.questions],
     }
 
 
@@ -166,30 +194,28 @@ class SubmitAnswers(BaseModel):
 # попытки не тратятся, статус курса и протоколы не меняются. Включается
 # настройкой PRACTICE_TESTS_ENABLED (корпоративная установка).
 
-async def _practice_test(db, assignment_id: UUID, learner_id: UUID) -> Test:
+async def _practice_test(db, assignment_id: UUID, learner_id: UUID, test_id: UUID | None = None) -> Test:
     from app.core.config import settings
     if not settings.PRACTICE_TESTS_ENABLED:
         raise ForbiddenError("Пробный тест не включён")
     assignment = (await db.execute(
         select(UserCourseAssignment)
-        .options(selectinload(UserCourseAssignment.course).selectinload(Course.test))
         .where(UserCourseAssignment.id == assignment_id, UserCourseAssignment.user_id == learner_id)
     )).scalar_one_or_none()
     if not assignment:
         raise NotFoundError("Назначение не найдено")
-    if not assignment.course or not assignment.course.test:
-        raise NotFoundError("Для этого курса нет теста")
+    test = await _pick_test(db, assignment, test_id)
     return (await db.execute(
         select(Test)
         .options(selectinload(Test.questions).selectinload(TestQuestion.options))
-        .where(Test.id == assignment.course.test.id)
+        .where(Test.id == test.id)
     )).scalar_one()
 
 
 @router.get("/me/courses/{assignment_id}/practice")
-async def practice_questions(assignment_id: UUID, db: DB, learner: CurrentLearner):
+async def practice_questions(assignment_id: UUID, db: DB, learner: CurrentLearner, test_id: Optional[UUID] = None):
     import random
-    test = await _practice_test(db, assignment_id, learner.id)
+    test = await _practice_test(db, assignment_id, learner.id, test_id)
     questions = list(test.questions)
     random.shuffle(questions)
     return {
@@ -199,6 +225,7 @@ async def practice_questions(assignment_id: UUID, db: DB, learner: CurrentLearne
             {
                 "id": str(q.id),
                 "text": q.text,
+                "image_url": f"/api/v1/question-images/{q.id}" if q.image_path else None,
                 "options": [{"id": str(o.id), "text": o.text} for o in random.sample(list(q.options), len(q.options))],
             }
             for q in questions
@@ -207,8 +234,8 @@ async def practice_questions(assignment_id: UUID, db: DB, learner: CurrentLearne
 
 
 @router.post("/me/courses/{assignment_id}/practice/check")
-async def practice_check(assignment_id: UUID, body: SubmitAnswers, db: DB, learner: CurrentLearner):
-    test = await _practice_test(db, assignment_id, learner.id)
+async def practice_check(assignment_id: UUID, body: SubmitAnswers, db: DB, learner: CurrentLearner, test_id: Optional[UUID] = None):
+    test = await _practice_test(db, assignment_id, learner.id, test_id)
     chosen: dict[str, str] = {}
     for a in body.answers:
         qid, oid = str(a.get("question_id") or ""), a.get("option_id")

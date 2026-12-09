@@ -37,6 +37,7 @@
             <span class="question__num">Вопрос {{ idx + 1 }} из {{ total }}</span>
             <span :id="`q-title-${q.id}`" class="question__text">{{ q.text }}</span>
           </div>
+          <img v-if="q.image_url" :src="q.image_url" alt="Рисунок к вопросу" class="question__img" />
           <div class="options">
             <label
               v-for="opt in q.options"
@@ -252,6 +253,7 @@ async function submitTest(isAutoSubmit = false) {
 .question__head { display: flex; flex-direction: column; gap: 0.3rem; margin-bottom: 0.8rem; padding: 0; }
 .question__num { font-size: 0.72rem; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: #8a93a3; }
 .question__text { font-size: 1rem; font-weight: 600; line-height: 1.45; color: #101828; text-wrap: pretty; }
+.question__img { display: block; max-width: 11rem; max-height: 11rem; margin: 0 0 0.75rem; border-radius: 0.4rem; border: 1px solid #e5e7eb; background: #fff; }
 
 .options { display: flex; flex-direction: column; gap: 0.5rem; }
 .option {

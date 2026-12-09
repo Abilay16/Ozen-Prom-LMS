@@ -7,13 +7,22 @@ from sqlalchemy.orm import Mapped, mapped_column, relationship
 from app.core.database import Base
 
 
+LANGUAGES = {"kk": "Қазақша", "ru": "Русский"}
+
+
 class Test(Base):
+    """Тест курса. У курса может быть несколько тестов: варианты (title —
+    «Добыча», «Транспорт»…) и языки (language — kk / ru). Слушатель выбирает
+    вариант и язык; без названия и языка — единственный тест курса."""
     __tablename__ = "tests"
 
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
     course_id: Mapped[uuid.UUID] = mapped_column(
-        ForeignKey("courses.id", ondelete="CASCADE"), unique=True, nullable=False
+        ForeignKey("courses.id", ondelete="CASCADE"), nullable=False, index=True
     )
+    title: Mapped[str | None] = mapped_column(String(255))
+    language: Mapped[str | None] = mapped_column(String(8))
+    sort_order: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
     pass_score: Mapped[int] = mapped_column(Integer, default=60)       # percentage
     max_attempts: Mapped[int] = mapped_column(Integer, default=3)      # 0 = unlimited
     time_limit_minutes: Mapped[int] = mapped_column(Integer, default=0)  # 0 = no limit
@@ -22,7 +31,7 @@ class Test(Base):
         DateTime(timezone=True), default=lambda: datetime.now(timezone.utc)
     )
 
-    course: Mapped["Course"] = relationship("Course", back_populates="test")  # noqa
+    course: Mapped["Course"] = relationship("Course", back_populates="tests")  # noqa
     questions: Mapped[list["TestQuestion"]] = relationship(
         "TestQuestion", back_populates="test", order_by="TestQuestion.sort_order"
     )

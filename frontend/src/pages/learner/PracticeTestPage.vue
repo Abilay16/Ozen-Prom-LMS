@@ -52,6 +52,7 @@
             </span>
             <span :id="`q-title-${q.id}`" class="question__text">{{ q.text }}</span>
           </div>
+          <img v-if="q.image_url" :src="q.image_url" alt="Рисунок к вопросу" class="question__img" />
           <div class="options">
             <label v-for="opt in q.options" :key="opt.id" class="option" :class="optionClass(q, opt)">
               <input v-model="answers[q.id]" type="radio" :name="q.id" :value="opt.id" class="option__input" :disabled="!!result" />
@@ -114,7 +115,7 @@ async function load() {
   result.value = null
   answers.value = {}
   try {
-    const { data } = await api.get(`/learner/me/courses/${route.params.id}/practice`)
+    const { data } = await api.get(`/learner/me/courses/${route.params.id}/practice`, { params: { test_id: route.query.test } })
     questions.value = data.questions
     if (!data.questions.length) loadError.value = 'В тесте этого курса пока нет вопросов.'
   } catch (e) {
@@ -138,7 +139,7 @@ async function check() {
   checking.value = true
   try {
     const payload = questions.value.map(q => ({ question_id: q.id, option_id: answers.value[q.id] || null }))
-    const { data } = await api.post(`/learner/me/courses/${route.params.id}/practice/check`, { answers: payload })
+    const { data } = await api.post(`/learner/me/courses/${route.params.id}/practice/check`, { answers: payload }, { params: { test_id: route.query.test } })
     result.value = data
     window.scrollTo({ top: 0, behavior: 'smooth' })
   } catch (e) {
@@ -219,6 +220,7 @@ function optionClass(q, opt) {
 .question__head { display: flex; flex-direction: column; gap: 0.3rem; margin-bottom: 0.8rem; }
 .question__num { font-size: 0.72rem; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: #8a93a3; }
 .question__text { font-size: 1rem; font-weight: 600; line-height: 1.45; color: #101828; text-wrap: pretty; }
+.question__img { display: block; max-width: 11rem; max-height: 11rem; margin: 0 0 0.75rem; border-radius: 0.4rem; border: 1px solid #e5e7eb; background: #fff; }
 .text-ok { color: #11683f; }
 .text-bad { color: #b42318; }
 

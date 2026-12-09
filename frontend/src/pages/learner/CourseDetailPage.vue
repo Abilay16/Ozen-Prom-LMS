@@ -42,18 +42,18 @@
             v-if="mat.material_type === 'external_link' && mat.url"
             :href="mat.url" target="_blank" rel="noopener" class="material__main"
           >
-            <span class="material__icon"><component :is="materialIcon(mat.material_type)" :size="20" :stroke-width="1.9" /></span>
+            <span class="material__icon"><component :is="materialIcon(mat)" :size="20" :stroke-width="1.9" /></span>
             <span class="material__text">
               <span class="material__title">{{ mat.title }}</span>
-              <span class="material__type">{{ matTypeLabel(mat.material_type) }} · откроется в новой вкладке</span>
+              <span class="material__type">{{ matTypeLabel(mat) }} · откроется в новой вкладке</span>
             </span>
             <ExternalLink :size="18" class="material__chev" />
           </a>
           <button v-else type="button" class="material__main" @click="openViewer(idx)">
-            <span class="material__icon"><component :is="materialIcon(mat.material_type)" :size="20" :stroke-width="1.9" /></span>
+            <span class="material__icon"><component :is="materialIcon(mat)" :size="20" :stroke-width="1.9" /></span>
             <span class="material__text">
               <span class="material__title">{{ mat.title }}</span>
-              <span class="material__type">{{ matTypeLabel(mat.material_type) }}</span>
+              <span class="material__type">{{ matTypeLabel(mat) }}</span>
             </span>
             <ChevronRight :size="18" class="material__chev" />
           </button>
@@ -72,7 +72,7 @@
     <section class="panel">
       <h2 class="step-title"><span class="step-num">2</span> Пройдите тест</h2>
 
-      <div v-if="!assignment.course?.test" class="muted">Тест к этому курсу ещё не добавлен. Обратитесь к администратору.</div>
+      <div v-if="!tests.length" class="muted">Тест к этому курсу ещё не добавлен. Обратитесь к администратору.</div>
 
       <div v-else-if="assignment.status === 'passed'" class="outcome outcome--ok">
         <CircleCheck :size="22" :stroke-width="2.2" />
@@ -94,7 +94,31 @@
       </div>
 
       <template v-else>
-        <dl class="facts">
+        <!-- Выбор варианта и языка -->
+        <div v-if="variants.length > 1" class="choice">
+          <div class="choice__label">Ваш тест</div>
+          <div class="choice__list" role="radiogroup" aria-label="Вариант теста">
+            <button v-for="v in variants" :key="v" type="button" role="radio"
+                    :aria-checked="chosenVariant === v" class="choice__opt"
+                    :class="{ 'choice__opt--on': chosenVariant === v }" @click="chosenVariant = v">
+              {{ v || 'Основной' }}
+            </button>
+          </div>
+        </div>
+        <div v-if="languages.length > 1" class="choice">
+          <div class="choice__label">Язык теста · Тест тілі</div>
+          <div class="choice__list choice__list--row" role="radiogroup" aria-label="Язык теста">
+            <button v-for="t in languages" :key="t.id" type="button" role="radio"
+                    :aria-checked="chosenLang === t.language" class="choice__opt choice__opt--lang"
+                    :class="{ 'choice__opt--on': chosenLang === t.language }" @click="chosenLang = t.language">
+              {{ t.language_name || 'Тест' }}
+            </button>
+          </div>
+        </div>
+        <p v-if="variants.length > 1 && chosenVariant === undefined" class="muted mb-3">Выберите тест, который вам назначили.</p>
+
+        <dl v-if="test.id" class="facts">
+          <div v-if="test.question_count"><dt>Вопросов</dt><dd>{{ test.question_count }}</dd></div>
           <div><dt>Проходной балл</dt><dd>{{ test.pass_score }}%</dd></div>
           <div><dt>Попытка</dt><dd>{{ completedAttempts + 1 }} из {{ test.max_attempts > 0 ? test.max_attempts : '∞' }}</dd></div>
           <div v-if="test.time_limit_minutes > 0"><dt>Время</dt><dd>{{ test.time_limit_minutes }} мин</dd></div>
@@ -102,14 +126,14 @@
         <p v-if="test.time_limit_minutes > 0" class="muted mt-3">
           Таймер запустится сразу после нажатия. Если время выйдет, тест сдастся автоматически с выбранными ответами.
         </p>
-        <button type="button" class="start-btn" :disabled="starting" @click="startTest">
+        <button type="button" class="start-btn" :disabled="starting || !test.id" @click="startTest">
           <Loader2 v-if="starting" :size="18" class="animate-spin" />
           {{ starting ? 'Запускаем…' : (completedAttempts ? 'Пройти тест ещё раз' : 'Начать тест') }}
         </button>
       </template>
 
-      <div v-if="appConfig.practice_tests_enabled && assignment.course?.test" class="practice">
-        <RouterLink :to="`/my/practice/${assignment.id}`" class="practice-btn">
+      <div v-if="appConfig.practice_tests_enabled && test.id" class="practice">
+        <RouterLink :to="{ path: `/my/practice/${assignment.id}`, query: { test: test.id } }" class="practice-btn">
           <FlaskConical :size="18" :stroke-width="2.1" /> Пробный тест
         </RouterLink>
         <span class="practice__hint">Без оценки и без траты попыток — чтобы подготовиться.</span>
@@ -121,10 +145,10 @@
       <div v-if="viewerOpen" class="fixed inset-0 z-50 flex flex-col bg-black">
         <!-- Header -->
         <div class="flex items-center gap-3 px-4 py-3 bg-gray-900 text-white flex-shrink-0">
-          <component :is="materialIcon(currentMat.material_type)" :size="20" class="flex-shrink-0 text-gray-300" />
+          <component :is="materialIcon(currentMat)" :size="20" class="flex-shrink-0 text-gray-300" />
           <div class="flex-1 min-w-0">
             <div class="font-medium text-sm truncate">{{ currentMat.title }}</div>
-            <div class="text-xs text-gray-400">{{ matTypeLabel(currentMat.material_type) }}</div>
+            <div class="text-xs text-gray-400">{{ matTypeLabel(currentMat) }}</div>
           </div>
           <span class="text-xs text-gray-400 flex-shrink-0">{{ viewerIndex + 1 }} / {{ allMaterials.length }}</span>
           <button @click="closeViewer" class="flex-shrink-0 w-9 h-9 flex items-center justify-center rounded-lg text-gray-300 hover:text-white hover:bg-white/10" aria-label="Закрыть"><X :size="20" /></button>
@@ -185,7 +209,7 @@
 
           <!-- Not previewable: ppt/pptx/docx — PDF sidecar not ready yet or unsupported -->
           <div v-else class="flex flex-col items-center justify-center h-full gap-3 px-6 text-center">
-            <component :is="materialIcon(currentMat.material_type)" :size="48" :stroke-width="1.4" class="text-gray-400" />
+            <component :is="materialIcon(currentMat)" :size="48" :stroke-width="1.4" class="text-gray-400" />
             <p class="text-base font-semibold text-gray-700">{{ currentMat.title }}</p>
             <template v-if="isOfficefile(currentMat)">
               <p class="text-sm text-gray-500">
@@ -240,13 +264,13 @@
 </template>
 
 <script setup>
-import { ref, computed, onMounted, onUnmounted } from 'vue'
+import { ref, computed, watch, onMounted, onUnmounted } from 'vue'
 import { useRoute, useRouter, RouterLink } from 'vue-router'
 import api from '@/services/api'
 import PdfViewer from '@/components/PdfViewer.vue'
 import {
   ChevronLeft, ChevronRight, Circle, CircleCheck, CircleX, Clock, Download, ExternalLink,
-  FileText, FlaskConical, Image as ImageIcon, Link2, Loader2, Paperclip, PlayCircle, Video, X,
+  FileText, FlaskConical, Image as ImageIcon, Link2, Loader2, Paperclip, PlayCircle, Presentation, Video, X,
 } from 'lucide-vue-next'
 import { appConfig } from '@/services/appConfig'
 import { useToast, apiErrorMessage } from '@/composables/useToast'
@@ -307,7 +331,29 @@ function fileExtLabel(mat) {
 const completedAttempts = computed(() =>
   assignment.value?.attempts?.filter(a => a.status === 'completed').length ?? 0
 )
-const test = computed(() => assignment.value?.course?.test || {})
+// Тесты курса на выбор: варианты («Добыча», «Транспорт»…) × языки.
+const tests = computed(() => assignment.value?.tests || [])
+const variants = computed(() => [...new Set(tests.value.map(t => t.title || ''))])
+const chosenVariant = ref(undefined)
+const chosenLang = ref(localStorage.getItem('test_lang') || 'ru')
+const languages = computed(() => {
+  const v = variants.value.length > 1 ? chosenVariant.value : variants.value[0]
+  return tests.value.filter(t => (t.title || '') === v)
+})
+const test = computed(() => {
+  const list = languages.value
+  if (!list.length) return {}
+  return list.find(t => t.language === chosenLang.value) || list[0]
+})
+watch(chosenLang, v => { if (v) localStorage.setItem('test_lang', v) })
+// Последняя попытка подсказывает, какой вариант выбирали.
+watch(tests, list => {
+  if (chosenVariant.value !== undefined || !list.length) return
+  const last = [...(assignment.value?.attempts || [])].sort((a, b) => (b.attempt_number || 0) - (a.attempt_number || 0))[0]
+  const prev = last && list.find(t => t.id === last.test_id)
+  if (prev) { chosenVariant.value = prev.title || ''; chosenLang.value = prev.language || chosenLang.value }
+  else if (variants.value.length === 1) chosenVariant.value = variants.value[0]
+}, { immediate: true })
 const bestScore = computed(() => {
   const scores = (assignment.value?.attempts || []).map(a => a.score_percent).filter(s => s !== null && s !== undefined)
   return scores.length ? Math.max(...scores) : null
@@ -435,7 +481,7 @@ async function retryLoad(mat) {
 async function startTest() {
   starting.value = true
   try {
-    const { data } = await api.post(`/learner/me/courses/${route.params.id}/start-test`)
+    const { data } = await api.post(`/learner/me/courses/${route.params.id}/start-test`, { test_id: test.value.id })
     sessionStorage.setItem('testData_' + data.attempt_id, JSON.stringify(data))
     router.push({ path: `/my/test/${data.attempt_id}`, state: { testData: data } })
   } catch (e) {
@@ -445,11 +491,16 @@ async function startTest() {
   }
 }
 
-function materialIcon(type) {
-  return { video_file: Video, video_url: PlayCircle, pdf: FileText, docx: FileText, image: ImageIcon, external_link: Link2 }[type] || Paperclip
+function materialIcon(mat) {
+  if (['ppt', 'pptx'].includes(fileExt(mat))) return Presentation
+  return { video_file: Video, video_url: PlayCircle, pdf: FileText, docx: FileText, image: ImageIcon, external_link: Link2 }[mat.material_type] || Paperclip
 }
 
-function matTypeLabel(type) {
+function matTypeLabel(mat) {
+  const ext = fileExt(mat)
+  if (ext === 'ppt' || ext === 'pptx') return 'Презентация'
+  if (ext === 'rtf') return 'Документ'
+  const type = mat.material_type
   return { pdf: 'PDF документ', image: 'Изображение', video_file: 'Видеофайл', docx: 'Word документ', video_url: 'Видео', external_link: 'Внешняя ссылка' }[type] || type
 }
 
@@ -560,6 +611,22 @@ async function downloadMaterial(mat) {
 }
 .material__dl:hover { background: #f1f3f6; color: #1f3a5c; }
 .material__main:focus-visible, .material__dl:focus-visible, .start-btn:focus-visible { outline: 2px solid #2563eb; outline-offset: -2px; }
+
+.choice { margin-bottom: 0.9rem; }
+.choice__label { font-size: 0.78rem; font-weight: 600; color: #4b5565; margin-bottom: 0.35rem; }
+.choice__list { display: grid; gap: 0.4rem; }
+@media (min-width: 640px) { .choice__list { grid-template-columns: repeat(auto-fill, minmax(13rem, 1fr)); } }
+.choice__list--row { grid-template-columns: repeat(2, minmax(0, 1fr)); max-width: 24rem; }
+.choice__opt {
+  text-align: left; padding: 0.7rem 0.9rem; border-radius: 0.65rem;
+  border: 1.5px solid #e3e6eb; background: #fff; color: #1f2937;
+  font-size: 0.92rem; font-weight: 550; line-height: 1.3;
+  transition: border-color 0.12s ease, background-color 0.12s ease;
+}
+.choice__opt--lang { text-align: center; }
+.choice__opt:hover { border-color: #b8c4d6; }
+.choice__opt--on { border-color: #2563eb; background: #eff4ff; color: #1d3f8f; }
+.choice__opt:focus-visible { outline: 2px solid #2563eb; outline-offset: 2px; }
 
 .facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(7.5rem, 1fr)); gap: 0.5rem; }
 .facts > div { background: #f6f7f9; border-radius: 0.65rem; padding: 0.6rem 0.75rem; }

@@ -1,7 +1,7 @@
 from uuid import UUID
 from typing import Literal, Optional
 from pydantic import BaseModel
-from fastapi import APIRouter, UploadFile, File, HTTPException
+from fastapi import APIRouter, UploadFile, File, Form, HTTPException
 from sqlalchemy import select, delete
 from sqlalchemy.orm import selectinload
 
@@ -108,84 +108,34 @@ async def get_course_materials(course_id: UUID, db: DB, admin: CurrentAdmin):
     return result.scalars().all()
 
 
-@router.get("/{course_id}/test")
-async def get_course_test(course_id: UUID, db: DB, admin: CurrentAdmin):
-    from app.models.test import Test, TestQuestion
-    result = await db.execute(
-        select(Test)
-        .options(selectinload(Test.questions).selectinload(TestQuestion.options))
-        .where(Test.course_id == course_id)
-    )
-    return result.scalar_one_or_none()
+@router.get("/{course_id}/tests")
+async def get_course_tests(course_id: UUID, db: DB, admin: CurrentAdmin):
+    """Тесты курса (варианты и языки) с числом вопросов."""
+    from app.api.v1.tests import course_tests
+    return await course_tests(db, course_id)
 
 
-@router.post("/{course_id}/test/import-word", status_code=201)
-async def import_test_from_word(
+@router.post("/{course_id}/tests/import", status_code=201)
+async def import_course_tests(
     course_id: UUID,
     db: DB,
     admin: CurrentAdmin,
     file: UploadFile = File(...),
+    title: str | None = Form(None),
 ):
-    """
-    Загрузить тест из .docx файла.
-    Если тест уже существует — вопросы заменяются, настройки теста сохраняются.
-    Формат: нумерованные вопросы, варианты с буквами, * перед буквой = правильный ответ.
-    """
-    import uuid as _uuid
-    from app.models.test import Test, TestQuestion, TestQuestionOption
-    from app.core.docx_parser import parse_docx, validate_parsed
+    """Загрузить тест из Word (.docx/.doc/.rtf) в вариант title.
 
-    if not (file.filename or "").endswith((".docx",)):
-        raise HTTPException(status_code=400, detail="Только .docx файлы поддерживаются")
+    Вопросы на казахском и русском делятся на два теста варианта. Если тест
+    варианта на этом языке уже есть — его вопросы заменяются, настройки
+    остаются."""
+    from fastapi.concurrency import run_in_threadpool
+    from app.services.tests.importer import ImportError_, import_file, parse_test_file
 
-    content = await file.read()
+    if not (await db.execute(select(Course.id).where(Course.id == course_id))).scalar_one_or_none():
+        raise NotFoundError("Курс не найден")
+    data = await file.read()
     try:
-        questions = parse_docx(content)
-    except Exception as e:
-        raise HTTPException(status_code=422, detail=f"Ошибка разбора файла: {e}")
-
-    warnings = validate_parsed(questions)
-    if not questions:
-        raise HTTPException(status_code=422, detail=warnings[0] if warnings else "Файл пуст")
-
-    # Get or create test
-    res = await db.execute(select(Test).where(Test.course_id == course_id))
-    test = res.scalar_one_or_none()
-    if test is None:
-        test = Test(
-            id=_uuid.uuid4(), course_id=course_id,
-            pass_score=60, max_attempts=3,
-            time_limit_minutes=0, show_correct_answers=True,
-        )
-        db.add(test)
-        await db.flush()
-
-    # Remove existing questions/options
-    existing_ids = (
-        await db.execute(select(TestQuestion.id).where(TestQuestion.test_id == test.id))
-    ).scalars().all()
-    if existing_ids:
-        await db.execute(
-            delete(TestQuestionOption).where(TestQuestionOption.question_id.in_(existing_ids))
-        )
-        await db.execute(delete(TestQuestion).where(TestQuestion.test_id == test.id))
-
-    # Insert parsed questions
-    for order, pq in enumerate(questions, 1):
-        q = TestQuestion(id=_uuid.uuid4(), test_id=test.id, text=pq.text, sort_order=order)
-        db.add(q)
-        await db.flush()
-        for opt_i, po in enumerate(pq.options, 1):
-            db.add(TestQuestionOption(
-                id=_uuid.uuid4(), question_id=q.id,
-                text=po.text, is_correct=po.is_correct, sort_order=opt_i,
-            ))
-    await db.flush()
-
-    # Reload with relations
-    res2 = await db.execute(
-        select(Test)
-        .options(selectinload(Test.questions).selectinload(TestQuestion.options))
-        .where(Test.id == test.id)
-    )
-    return {"test": res2.scalar_one(), "imported": len(questions), "warnings": warnings}
+        questions = await run_in_threadpool(parse_test_file, file.filename or "", data)
+        return await import_file(db, course_id, questions, title=title)
+    except ImportError_ as e:
+        raise HTTPException(status_code=422, detail=str(e))

@@ -32,6 +32,9 @@ class Course(Base):
     # CASCADE). Без этого ORM пытался обнулить их course_id (NOT NULL) —
     # удаление любого курса с материалами падало 500.
     materials: Mapped[list["CourseMaterial"]] = relationship("CourseMaterial", back_populates="course", passive_deletes=True)  # noqa
-    test: Mapped["Test"] = relationship("Test", back_populates="course", uselist=False, passive_deletes=True)  # noqa
+    tests: Mapped[list["Test"]] = relationship(  # noqa
+        "Test", back_populates="course", passive_deletes=True,
+        order_by="[Test.sort_order, Test.title, Test.language]",
+    )
     assignments: Mapped[list["UserCourseAssignment"]] = relationship("UserCourseAssignment", back_populates="course")  # noqa
     rules: Mapped[list["PositionCourseRule"]] = relationship("PositionCourseRule", back_populates="course", passive_deletes=True)  # noqa
