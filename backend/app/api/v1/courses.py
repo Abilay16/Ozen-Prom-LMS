@@ -43,6 +43,16 @@ async def list_courses(
     return result.scalars().all()
 
 
+@router.get("/{course_id}")
+async def get_course(course_id: UUID, db: DB, admin: CurrentAdmin):
+    course = (await db.execute(
+        select(Course).options(selectinload(Course.discipline)).where(Course.id == course_id)
+    )).scalar_one_or_none()
+    if not course:
+        raise NotFoundError("Курс не найден")
+    return course
+
+
 @router.post("", status_code=201)
 async def create_course(body: CourseCreate, db: DB, admin: CurrentAdmin):
     course = Course(**body.model_dump())

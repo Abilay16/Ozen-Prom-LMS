@@ -31,7 +31,14 @@ class Course(Base):
     # passive_deletes: материалы/тест/правила удаляет каскад в БД (ON DELETE
     # CASCADE). Без этого ORM пытался обнулить их course_id (NOT NULL) —
     # удаление любого курса с материалами падало 500.
-    materials: Mapped[list["CourseMaterial"]] = relationship("CourseMaterial", back_populates="course", passive_deletes=True)  # noqa
+    materials: Mapped[list["CourseMaterial"]] = relationship(  # noqa
+        "CourseMaterial", back_populates="course", passive_deletes=True,
+        order_by="[CourseMaterial.sort_order, CourseMaterial.created_at]",
+    )
+    folders: Mapped[list["CourseMaterialFolder"]] = relationship(  # noqa
+        "CourseMaterialFolder", passive_deletes=True,
+        order_by="[CourseMaterialFolder.sort_order, CourseMaterialFolder.name]",
+    )
     tests: Mapped[list["Test"]] = relationship(  # noqa
         "Test", back_populates="course", passive_deletes=True,
         order_by="[Test.sort_order, Test.title, Test.language]",

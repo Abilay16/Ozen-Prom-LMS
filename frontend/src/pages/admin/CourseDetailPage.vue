@@ -6,13 +6,33 @@
       <span v-if="course" class="text-sm text-gray-500">{{ course.discipline?.name }}</span>
     </div>
 
-    <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+    <div class="grid grid-cols-1 gap-6">
       <!-- Materials -->
       <div class="card">
-        <div class="flex items-center justify-between mb-3">
-          <h2 class="font-semibold">Материалы</h2>
-          <button @click="materialModal = true" class="text-sm text-blue-600 hover:underline">+ Добавить</button>
+        <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+          <h2 class="font-semibold">Материалы <span v-if="materials.length" class="text-gray-400 font-normal">({{ materials.length }})</span></h2>
+          <div class="flex items-center gap-4">
+            <button @click="openFolderModal()" class="text-sm text-blue-600 hover:underline">+ Папка</button>
+            <button @click="openMaterialModal(null)" class="text-sm text-blue-600 hover:underline">+ Материал</button>
+          </div>
         </div>
+        <p v-if="materials.length && folders.length" class="text-xs text-gray-400 mb-3">
+          Чтобы перенести материал, перетащите его в другую папку, выберите папку в списке справа
+          или отметьте несколько и нажмите «Перенести».
+        </p>
+
+        <!-- Папка: создать / переименовать -->
+        <Modal v-model="folderModal" :title="folderForm.id ? 'Переименовать папку' : 'Новая папка'" max-width="max-w-sm">
+          <label class="text-sm font-medium text-gray-700" for="folder-name">Название</label>
+          <input id="folder-name" v-model="folderForm.name" class="input-field mt-1" placeholder="Например: Презентации"
+                 @keyup.enter="saveFolder" />
+          <template #footer>
+            <button @click="saveFolder" :disabled="!folderForm.name.trim() || folderSaving" class="btn-primary disabled:opacity-50">
+              {{ folderForm.id ? 'Сохранить' : 'Создать' }}
+            </button>
+            <button @click="folderModal = false" class="btn-secondary">Отмена</button>
+          </template>
+        </Modal>
 
         <!-- Add material modal -->
         <Modal v-model="materialModal" title="Новый материал" max-width="max-w-md">
@@ -20,6 +40,13 @@
             <div>
               <label class="text-sm font-medium text-gray-700">Заголовок</label>
               <input v-model="matForm.title" class="input-field mt-1" />
+            </div>
+            <div v-if="folders.length">
+              <label class="text-sm font-medium text-gray-700" for="mat-folder">Папка</label>
+              <select id="mat-folder" v-model="matForm.folder_id" class="input-field mt-1">
+                <option :value="null">Без папки</option>
+                <option v-for="f in folders" :key="f.id" :value="f.id">{{ f.name }}</option>
+              </select>
             </div>
             <div>
               <label class="text-sm font-medium text-gray-700">Тип</label>
@@ -59,19 +86,62 @@
           </template>
         </Modal>
 
-        <ul class="space-y-2">
-          <li v-for="m in materials" :key="m.id" class="flex items-center justify-between p-2 rounded bg-gray-50">
-            <div class="flex items-center gap-2">
-              <span>{{ matIcon(m.material_type) }}</span>
-              <div>
-                <span class="font-medium text-sm">{{ m.title }}</span>
-                <span class="ml-2 text-xs text-gray-400">{{ m.material_type }}</span>
+        <!-- Перенос нескольких -->
+        <div v-if="picked.size" class="flex flex-wrap items-center gap-2 mb-3 p-2 rounded bg-blue-50 text-sm">
+          <span>Выбрано: {{ picked.size }}</span>
+          <select v-model="bulkTarget" class="input-field w-auto text-sm py-1" aria-label="Куда перенести">
+            <option :value="null">Без папки</option>
+            <option v-for="f in folders" :key="f.id" :value="f.id">{{ f.name }}</option>
+          </select>
+          <button @click="moveMaterials([...picked], bulkTarget)" class="btn-primary text-sm py-1">Перенести</button>
+          <button @click="picked = new Set()" class="text-gray-500 hover:underline">Снять выбор</button>
+        </div>
+
+        <div v-if="!materials.length && !folders.length" class="text-sm text-gray-400 py-2">Материалы не добавлены</div>
+
+        <div class="space-y-3">
+          <section v-for="g in materialGroups" :key="g.id || 'none'"
+                   class="folder" :class="{ 'folder--drop': dropTarget === (g.id || 'none') }"
+                   @dragover.prevent="dropTarget = g.id || 'none'"
+                   @dragleave.self="dropTarget = null"
+                   @drop.prevent="onDrop(g.id)">
+            <header class="folder__head">
+              <button type="button" class="folder__toggle" @click="toggleFolder(g.id || 'none')"
+                      :aria-expanded="!collapsed.has(g.id || 'none')">
+                <span class="folder__chev" :class="{ 'folder__chev--open': !collapsed.has(g.id || 'none') }">▸</span>
+                <span class="font-medium">{{ g.id ? '📁 ' + g.name : 'Без папки' }}</span>
+                <span class="text-xs text-gray-400">{{ g.items.length }}</span>
+              </button>
+              <div v-if="g.id" class="flex items-center gap-3 text-xs">
+                <button @click="openMaterialModal(g.id)" class="text-blue-600 hover:underline">+ материал</button>
+                <button @click="moveFolder(g.id, -1)" :disabled="g.index === 0" class="text-gray-500 hover:text-gray-800 disabled:opacity-30" title="Выше" aria-label="Папку выше">↑</button>
+                <button @click="moveFolder(g.id, 1)" :disabled="g.index === folders.length - 1" class="text-gray-500 hover:text-gray-800 disabled:opacity-30" title="Ниже" aria-label="Папку ниже">↓</button>
+                <button @click="openFolderModal(g)" class="text-gray-600 hover:underline">Переименовать</button>
+                <button @click="deleteFolder(g)" class="text-red-500 hover:underline">Удалить</button>
               </div>
-            </div>
-            <button @click="deleteMaterial(m.id)" class="text-red-400 text-xs hover:underline">Удалить</button>
-          </li>
-          <li v-if="!materials.length" class="text-sm text-gray-400 py-2">Материалы не добавлены</li>
-        </ul>
+            </header>
+            <ul v-show="!collapsed.has(g.id || 'none')" class="space-y-1.5 mt-2">
+              <li v-for="(m, i) in g.items" :key="m.id" draggable="true" @dragstart="dragId = m.id" @dragend="dragId = null; dropTarget = null"
+                  class="mat-row" :class="{ 'opacity-40': dragId === m.id }">
+                <input type="checkbox" :checked="picked.has(m.id)" @change="togglePick(m.id)" :aria-label="`Выбрать ${m.title}`" />
+                <span class="cursor-grab select-none text-gray-300" aria-hidden="true">⋮⋮</span>
+                <span>{{ matIcon(m.material_type) }}</span>
+                <span class="mat-row__title" :title="m.title">{{ m.title }}</span>
+                <span class="mat-row__actions">
+                  <button @click="moveMaterial(g, i, -1)" :disabled="i === 0" class="text-gray-400 hover:text-gray-700 disabled:opacity-30" aria-label="Выше">↑</button>
+                  <button @click="moveMaterial(g, i, 1)" :disabled="i === g.items.length - 1" class="text-gray-400 hover:text-gray-700 disabled:opacity-30" aria-label="Ниже">↓</button>
+                  <select v-if="folders.length" :value="m.folder_id || null" @change="e => moveMaterials([m.id], e.target.value || null)"
+                          class="text-xs border border-gray-200 rounded px-1 py-0.5 max-w-[11rem]" :aria-label="`Папка для ${m.title}`">
+                    <option value="">Без папки</option>
+                    <option v-for="f in folders" :key="f.id" :value="f.id">{{ f.name }}</option>
+                  </select>
+                  <button @click="deleteMaterial(m.id)" class="text-red-400 text-xs hover:underline">Удалить</button>
+                </span>
+              </li>
+              <li v-if="!g.items.length" class="text-xs text-gray-400 px-2 py-1">Пусто — перетащите сюда материалы</li>
+            </ul>
+          </section>
+        </div>
       </div>
 
       <!-- Tests -->
@@ -292,7 +362,7 @@ const matFile = ref(null)
 const matFileInput = ref(null)
 const uploading = ref(false)
 const uploadProgress = ref(0)
-const matForm = ref({ title: '', material_type: 'pdf', url: '' })
+const matForm = ref({ title: '', material_type: 'pdf', url: '', folder_id: null })
 
 const MAT_ICONS = {
   pdf: '📄', video_url: '▶️', video_file: '🎬', docx: '📊', image: '🖼️', external_link: '🔗',
@@ -333,13 +403,12 @@ async function reloadSelected() {
 }
 
 onMounted(async () => {
-  const [c, m] = await Promise.allSettled([
+  const [c] = await Promise.allSettled([
     api.get(`/admin/courses/${courseId}`),
-    api.get(`/admin/courses/${courseId}/materials`),
+    loadMaterials(),
     loadTests(),
   ])
   if (c.status === 'fulfilled') course.value = c.value.data
-  if (m.status === 'fulfilled') materials.value = m.value.data
 })
 
 // ── Загрузка теста из Word ──
@@ -478,6 +547,132 @@ async function deleteQuestion(questionId) {
   await reloadSelected()
 }
 
+// ── Материалы по папкам ──
+const folders = ref([])
+const picked = ref(new Set())
+const bulkTarget = ref(null)
+const collapsed = ref(new Set())
+const dragId = ref(null)
+const dropTarget = ref(null)
+const folderModal = ref(false)
+const folderForm = ref({ id: null, name: '' })
+const folderSaving = ref(false)
+
+const materialGroups = computed(() => {
+  const groups = folders.value.map((f, index) => ({ ...f, index, items: materials.value.filter(m => m.folder_id === f.id) }))
+  const known = new Set(folders.value.map(f => f.id))
+  const loose = materials.value.filter(m => !m.folder_id || !known.has(m.folder_id))
+  if (loose.length || !folders.value.length) groups.push({ id: null, name: '', items: loose })
+  return groups.filter(g => g.id || g.items.length)
+})
+
+async function loadMaterials() {
+  const [m, f] = await Promise.all([
+    api.get(`/admin/courses/${courseId}/materials`),
+    api.get(`/admin/materials/courses/${courseId}/folders`),
+  ])
+  materials.value = m.data
+  folders.value = f.data
+  const ids = new Set(m.data.map(x => x.id))
+  picked.value = new Set([...picked.value].filter(id => ids.has(id)))
+}
+
+function openMaterialModal(folderId) {
+  matForm.value = { ...matForm.value, folder_id: folderId ?? matForm.value.folder_id ?? null }
+  materialModal.value = true
+}
+function togglePick(id) {
+  const next = new Set(picked.value)
+  next.has(id) ? next.delete(id) : next.add(id)
+  picked.value = next
+}
+function toggleFolder(key) {
+  const next = new Set(collapsed.value)
+  next.has(key) ? next.delete(key) : next.add(key)
+  collapsed.value = next
+}
+
+async function moveMaterials(ids, folderId) {
+  if (!ids.length) return
+  try {
+    await api.post(`/admin/materials/courses/${courseId}/move`, { material_ids: ids, folder_id: folderId || null })
+    picked.value = new Set()
+    await loadMaterials()
+    const name = folders.value.find(f => f.id === folderId)?.name
+    toast.success(name ? `Перенесено в «${name}»` : 'Перенесено в «Без папки»')
+  } catch (e) {
+    toast.error(apiErrorMessage(e))
+  }
+}
+function onDrop(folderId) {
+  const id = dragId.value
+  dropTarget.value = null
+  dragId.value = null
+  if (!id) return
+  const mat = materials.value.find(m => m.id === id)
+  if (mat && (mat.folder_id || null) !== (folderId || null)) {
+    // Перетащили несколько отмеченных — переносим все отмеченные.
+    moveMaterials(picked.value.has(id) ? [...picked.value] : [id], folderId)
+  }
+}
+
+async function moveMaterial(group, i, dir) {
+  const items = [...group.items]
+  const j = i + dir
+  if (j < 0 || j >= items.length) return
+  ;[items[i], items[j]] = [items[j], items[i]]
+  // Порядок внутри папки; материалы других папок сохраняют свои места.
+  const order = materialGroups.value.flatMap(g => (g.id === group.id ? items : g.items)).map(m => m.id)
+  try {
+    await api.post(`/admin/materials/courses/${courseId}/order`, { ids: order })
+    await loadMaterials()
+  } catch (e) { toast.error(apiErrorMessage(e)) }
+}
+async function moveFolder(id, dir) {
+  const ids = folders.value.map(f => f.id)
+  const i = ids.indexOf(id), j = i + dir
+  if (j < 0 || j >= ids.length) return
+  ;[ids[i], ids[j]] = [ids[j], ids[i]]
+  try {
+    await api.post(`/admin/materials/courses/${courseId}/folders/order`, { ids })
+    await loadMaterials()
+  } catch (e) { toast.error(apiErrorMessage(e)) }
+}
+
+function openFolderModal(folder = null) {
+  folderForm.value = { id: folder?.id || null, name: folder?.name || '' }
+  folderModal.value = true
+}
+async function saveFolder() {
+  const name = folderForm.value.name.trim()
+  if (!name) return
+  folderSaving.value = true
+  try {
+    if (folderForm.value.id) await api.patch(`/admin/materials/folders/${folderForm.value.id}`, { name })
+    else await api.post(`/admin/materials/courses/${courseId}/folders`, { name })
+    folderModal.value = false
+    await loadMaterials()
+  } catch (e) {
+    toast.error(apiErrorMessage(e))
+  } finally {
+    folderSaving.value = false
+  }
+}
+async function deleteFolder(g) {
+  const ok = await confirm({
+    title: `Удалить папку «${g.name}»?`,
+    message: g.items.length
+      ? `Материалы (${g.items.length}) не удалятся — они останутся в курсе без папки.`
+      : 'Папка пустая.',
+    danger: true, confirmText: 'Удалить папку',
+  })
+  if (!ok) return
+  try {
+    await api.delete(`/admin/materials/folders/${g.id}`)
+    await loadMaterials()
+  } catch (e) { toast.error(apiErrorMessage(e)) }
+}
+
 async function uploadMaterial() {
   if (!matForm.value.title.trim()) { toast.error('Введите заголовок'); return }
   const needsFile = !['video_url', 'external_link'].includes(matForm.value.material_type)
@@ -487,6 +682,7 @@ async function uploadMaterial() {
   fd.append('title', matForm.value.title)
   fd.append('material_type', matForm.value.material_type)
   if (matForm.value.url) fd.append('url', matForm.value.url)
+  if (matForm.value.folder_id) fd.append('folder_id', matForm.value.folder_id)
   if (matFile.value) fd.append('file', matFile.value)
   uploading.value = true
   uploadProgress.value = 0
@@ -498,11 +694,10 @@ async function uploadMaterial() {
       }
     })
     materialModal.value = false
-    matForm.value = { title: '', material_type: 'pdf', url: '' }
+    matForm.value = { title: '', material_type: 'pdf', url: '', folder_id: matForm.value.folder_id }
     matFile.value = null
     if (matFileInput.value) matFileInput.value.value = ''
-    const { data } = await api.get(`/admin/courses/${courseId}/materials`)
-    materials.value = data
+    await loadMaterials()
   } catch (e) {
     toast.error(apiErrorMessage(e))
   } finally {
@@ -515,13 +710,23 @@ async function deleteMaterial(id) {
   const ok = await confirm({ message: 'Удалить материал?', danger: true, confirmText: 'Удалить' })
   if (!ok) return
   await api.delete(`/admin/materials/${id}`)
-  const { data } = await api.get(`/admin/courses/${courseId}/materials`)
-  materials.value = data
+  await loadMaterials()
   toast.success('Материал удалён')
 }
 </script>
 
 <style scoped>
+.folder { border: 1px solid #e5e7eb; border-radius: 0.6rem; padding: 0.5rem 0.65rem; transition: background-color .15s, border-color .15s; }
+.folder--drop { border-color: #3b82f6; background: #eff6ff; }
+.folder__head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.5rem; }
+.folder__toggle { display: flex; align-items: center; gap: 0.5rem; text-align: left; }
+.folder__chev { display: inline-block; color: #9ca3af; transition: transform .15s; }
+.folder__chev--open { transform: rotate(90deg); }
+.mat-row { display: flex; flex-wrap: wrap; align-items: center; gap: 0.35rem 0.5rem; padding: 0.4rem 0.5rem; border-radius: 0.4rem; background: #f9fafb; }
+.mat-row__title { flex: 1 1 14rem; min-width: 0; font-size: 0.875rem; font-weight: 500; overflow-wrap: anywhere; }
+.mat-row__actions { display: flex; align-items: center; gap: 0.5rem; margin-left: auto; }
+.mat-row:hover { background: #f3f4f6; }
+@media (prefers-reduced-motion: reduce) { .folder, .folder__chev { transition: none; } }
 .lang-chip {
   display: inline-flex; align-items: center; justify-content: center;
   min-width: 2rem; padding: 0.05rem 0.35rem; border-radius: 0.3rem;

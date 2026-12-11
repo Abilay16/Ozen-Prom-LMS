@@ -36,8 +36,16 @@
     <section class="panel">
       <h2 class="step-title"><span class="step-num">1</span> Изучите материалы</h2>
       <p v-if="!allMaterials.length" class="muted">Материалы к курсу не добавлены — можно сразу переходить к тесту.</p>
-      <ul v-else class="materials">
-        <li v-for="(mat, idx) in allMaterials" :key="mat.id" class="material">
+      <div v-else class="mgroups">
+      <section v-for="g in materialGroups" :key="g.key" class="mgroup" :class="{ 'mgroup--flat': !g.name }">
+        <button v-if="g.name" type="button" class="mgroup__head" :aria-expanded="openGroups.has(g.key)" @click="toggleGroup(g.key)">
+          <ChevronRight :size="18" class="mgroup__chev" :class="{ 'mgroup__chev--open': openGroups.has(g.key) }" />
+          <Folder :size="18" :stroke-width="1.9" class="mgroup__icon" />
+          <span class="mgroup__name">{{ g.name }}</span>
+          <span class="mgroup__count">{{ g.items.length }}</span>
+        </button>
+      <ul v-show="!g.name || openGroups.has(g.key)" class="materials">
+        <li v-for="mat in g.items" :key="mat.id" class="material">
           <a
             v-if="mat.material_type === 'external_link' && mat.url"
             :href="mat.url" target="_blank" rel="noopener" class="material__main"
@@ -49,7 +57,7 @@
             </span>
             <ExternalLink :size="18" class="material__chev" />
           </a>
-          <button v-else type="button" class="material__main" @click="openViewer(idx)">
+          <button v-else type="button" class="material__main" @click="openViewer(materialIndex[mat.id])">
             <span class="material__icon"><component :is="materialIcon(mat)" :size="20" :stroke-width="1.9" /></span>
             <span class="material__text">
               <span class="material__title">{{ mat.title }}</span>
@@ -66,6 +74,8 @@
           </button>
         </li>
       </ul>
+      </section>
+      </div>
     </section>
 
     <!-- Шаг 2: тест -->
@@ -270,7 +280,7 @@ import api from '@/services/api'
 import PdfViewer from '@/components/PdfViewer.vue'
 import {
   ChevronLeft, ChevronRight, Circle, CircleCheck, CircleX, Clock, Download, ExternalLink,
-  FileText, FlaskConical, Image as ImageIcon, Link2, Loader2, Paperclip, PlayCircle, Presentation, Video, X,
+  FileText, FlaskConical, Folder, Image as ImageIcon, Link2, Loader2, Paperclip, PlayCircle, Presentation, Video, X,
 } from 'lucide-vue-next'
 import { appConfig } from '@/services/appConfig'
 import { useToast, apiErrorMessage } from '@/composables/useToast'
@@ -293,7 +303,31 @@ const viewerIndex = ref(0)
 const viewerSrcs = ref({})
 const viewerLoadingMap = ref({})
 
-const allMaterials = computed(() => assignment.value?.course?.materials ?? [])
+// Материалы по папкам (порядок папок — из админки); без папки — в конце.
+// allMaterials — тот же порядок одним списком: по нему листает просмотрщик.
+const materialGroups = computed(() => {
+  const mats = assignment.value?.course?.materials ?? []
+  const folders = assignment.value?.course?.folders ?? []
+  if (!folders.length) return mats.length ? [{ key: 'all', name: '', items: mats }] : []
+  const known = new Set(folders.map(f => f.id))
+  const groups = folders.map(f => ({ key: f.id, name: f.name, items: mats.filter(m => m.folder_id === f.id) }))
+  const loose = mats.filter(m => !known.has(m.folder_id))
+  if (loose.length) groups.push({ key: 'other', name: 'Другие материалы', items: loose })
+  return groups.filter(g => g.items.length)
+})
+const allMaterials = computed(() => materialGroups.value.flatMap(g => g.items))
+const materialIndex = computed(() => Object.fromEntries(allMaterials.value.map((m, i) => [m.id, i])))
+const openGroups = ref(new Set())
+// Немного материалов — все папки открыты; много — открыта первая.
+watch(materialGroups, groups => {
+  if (openGroups.value.size || !groups.length) return
+  openGroups.value = new Set(allMaterials.value.length <= 12 ? groups.map(g => g.key) : [groups[0].key])
+}, { immediate: true })
+function toggleGroup(key) {
+  const next = new Set(openGroups.value)
+  next.has(key) ? next.delete(key) : next.add(key)
+  openGroups.value = next
+}
 const currentMat = computed(() => allMaterials.value[viewerIndex.value] ?? {})
 
 // Overridden when an office file (ppt/docx) turns out to have a converted PDF preview
@@ -584,6 +618,19 @@ async function downloadMaterial(mat) {
 .muted { font-size: 0.875rem; color: #6b7280; text-wrap: pretty; }
 
 .materials { display: flex; flex-direction: column; gap: 0.5rem; }
+.mgroups { display: flex; flex-direction: column; gap: 0.6rem; }
+.mgroup:not(.mgroup--flat) { border: 1px solid #e4e7ec; border-radius: 0.85rem; padding: 0.35rem; }
+.mgroup:not(.mgroup--flat) .materials { padding: 0.25rem 0.15rem 0.2rem; }
+.mgroup__head { display: flex; align-items: center; gap: 0.55rem; width: 100%; padding: 0.55rem 0.6rem; border-radius: 0.6rem; text-align: left; }
+.mgroup__head:hover { background: #f6f7f9; }
+.mgroup__head:focus-visible { outline: 2px solid #2563eb; outline-offset: 1px; }
+.mgroup__chev { color: #98a2b3; transition: transform .15s; flex-shrink: 0; }
+.mgroup__chev--open { transform: rotate(90deg); }
+.mgroup__icon { color: #1f3a5f; flex-shrink: 0; }
+.mgroup__name { flex: 1; font-weight: 600; color: #101828; }
+.mgroup__count { font-size: 0.8rem; color: #667085; background: #f2f4f7; border-radius: 999px; padding: 0.05rem 0.55rem; font-variant-numeric: tabular-nums; }
+@media (prefers-reduced-motion: reduce) { .mgroup__chev { transition: none; } }
+
 .material {
   display: flex; align-items: stretch;
   border: 1px solid #e7e9ee; border-radius: 0.75rem; overflow: hidden;

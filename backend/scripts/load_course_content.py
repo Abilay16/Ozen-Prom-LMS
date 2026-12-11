@@ -15,7 +15,9 @@
 
 Материалы: файл с таким же названием в курсе уже есть — пропуск; иначе
 копируется в хранилище, Office-файлы конвертируются в PDF для просмотра.
-Существующие материалы не удаляются.
+Существующие материалы не удаляются. Материал в манифесте может быть
+{"path": ..., "folder": "Презентации"} — папка создаётся, если её нет; уже
+загруженные материалы без папки раскладываются по папкам.
 
 По умолчанию — только план (ничего не пишет). Запуск в контейнере backend:
     docker compose exec backend python scripts/load_course_content.py /app/storage/import/kuc
@@ -42,7 +44,7 @@ import app.models  # noqa: E402,F401  — все модели для связе�
 from app.models.attempt import TestAttempt  # noqa: E402
 from app.models.course import Course  # noqa: E402
 from app.models.discipline import Discipline  # noqa: E402
-from app.models.material import CourseMaterial, MaterialType  # noqa: E402
+from app.models.material import CourseMaterial, CourseMaterialFolder, MaterialType  # noqa: E402
 from app.models.test import LANGUAGES, Test, TestQuestion  # noqa: E402
 from app.services.tests.importer import (  # noqa: E402
     _image_dir, _split, parse_test_file, replace_questions, validate_parsed,
@@ -142,20 +144,45 @@ async def load_tests(db, course: Course, spec: list, bundle: str, pass_score: in
 
 
 async def load_materials(db, course: Course, files: list, bundle: str, apply: bool, pool, pending):
-    have = set((await db.execute(
-        select(CourseMaterial.title).where(CourseMaterial.course_id == course.id))).scalars())
+    existing = {m.title: m for m in (await db.execute(
+        select(CourseMaterial).where(CourseMaterial.course_id == course.id))).scalars()}
+    folders = {f.name: f for f in (await db.execute(
+        select(CourseMaterialFolder).where(CourseMaterialFolder.course_id == course.id))).scalars()}
     order = (await db.execute(select(func.coalesce(func.max(CourseMaterial.sort_order), 0))
                               .where(CourseMaterial.course_id == course.id))).scalar_one()
-    added = skipped = 0
+    added = skipped = filed = 0
+    new_folders = []
     mat_dir = os.path.join(settings.STORAGE_LOCAL_PATH, "materials", str(course.id))
-    for rel in files:
+
+    async def folder_id(name):
+        if not name:
+            return None
+        if name not in folders:
+            new_folders.append(name)
+            folders[name] = CourseMaterialFolder(id=uuid.uuid4(), course_id=course.id, name=name,
+                                                 sort_order=len(folders) + 1)
+            if apply:
+                db.add(folders[name])
+                await db.flush()  # раньше материалов: связи между моделями нет
+        return folders[name].id
+
+    for position, entry in enumerate(files, 1):
+        rel, folder = (entry, None) if isinstance(entry, str) else (entry["path"], entry.get("folder"))
         src = os.path.join(bundle, rel)
         title = material_title(src)
-        if title in have:
+        fid = await folder_id(folder)
+        if title in existing:
             skipped += 1
+            mat = existing[title]
+            # Уже загруженный материал без папки — разложить (папки, заданные вручную, не трогаем).
+            if fid and mat.folder_id is None:
+                filed += 1
+                if apply:
+                    mat.folder_id = fid
+                    mat.sort_order = position  # порядок из пакета (1, 2 … 10, а не 1, 10, 2)
             continue
-        have.add(title)
         added += 1
+        existing[title] = None
         if not apply:
             continue
         ext = os.path.splitext(src)[1].lower()
@@ -163,12 +190,20 @@ async def load_materials(db, course: Course, files: list, bundle: str, apply: bo
         dst = os.path.join(mat_dir, f"{uuid.uuid4()}{ext}")
         shutil.copyfile(src, dst)
         order += 1
-        db.add(CourseMaterial(course_id=course.id, title=title,
-                              material_type=MATERIAL_TYPES.get(ext, MaterialType.docx),
-                              file_path=dst, file_size_bytes=os.path.getsize(dst), sort_order=order))
+        mat = CourseMaterial(course_id=course.id, title=title,
+                             material_type=MATERIAL_TYPES.get(ext, MaterialType.docx), folder_id=fid,
+                             file_path=dst, file_size_bytes=os.path.getsize(dst), sort_order=order)
+        db.add(mat)
+        existing[title] = mat
         if ext in _OFFICE_EXTENSIONS:
             pending.append(pool.submit(_convert_to_pdf, dst))
-    print(f"    материалы: {'добавлено' if apply else 'добавить'} {added}, уже есть {skipped}")
+    if apply:
+        await db.flush()
+    verb = "добавлено" if apply else "добавить"
+    print(f"    материалы: {verb} {added}, уже есть {skipped}"
+          + (f", разложить по папкам {filed}" if filed else ""))
+    if new_folders:
+        print(f"    папки: {'созданы' if apply else 'создать'} — {', '.join(new_folders)}")
 
 
 async def main():
@@ -177,6 +212,7 @@ async def main():
     ap.add_argument("--apply", action="store_true", help="записать (без флага — только план)")
     ap.add_argument("--pass-score", type=int, default=70)
     ap.add_argument("--only", help="ключи курсов через запятую")
+    ap.add_argument("--materials-only", action="store_true", help="тесты не трогать")
     ap.add_argument("--create-missing", action="store_true",
                     help="создать курсы, которых нет (для локальной проверки)")
     args = ap.parse_args()
@@ -197,7 +233,8 @@ async def main():
                 create = {"staff_category": spec.get("staff_category")}
             course = await find_course(db, spec["match"], create)
             print(f"== {key}: «{course.name}»")
-            await load_tests(db, course, spec["tests"], args.bundle, args.pass_score, args.apply)
+            if not args.materials_only:
+                await load_tests(db, course, spec["tests"], args.bundle, args.pass_score, args.apply)
             await load_materials(db, course, spec["materials"], args.bundle, args.apply, pool, pending)
         if args.apply:
             await db.commit()

@@ -155,6 +155,53 @@
       </div>
     </div>
 
+    <!-- Сотрудники потока -->
+    <div v-if="members.length" class="card mb-4">
+      <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+        <h2 class="font-semibold">Список сотрудников <span class="text-gray-400 font-normal">({{ members.length }})</span></h2>
+        <input v-if="members.length > 8" v-model="memberSearch" class="input-field w-64 text-sm" placeholder="ФИО, логин или табельный №" aria-label="Поиск по сотрудникам потока" />
+      </div>
+      <div class="overflow-x-auto max-h-[32rem] overflow-y-auto">
+        <table class="text-sm w-full">
+          <thead class="text-left text-xs text-gray-500 sticky top-0 bg-white">
+            <tr>
+              <th class="py-2 pr-3 font-medium">Сотрудник</th>
+              <th class="py-2 pr-3 font-medium">ПСП / должность</th>
+              <th class="py-2 pr-3 font-medium">Курсы</th>
+              <th v-if="canEdit" class="py-2"></th>
+            </tr>
+          </thead>
+          <tbody class="divide-y divide-gray-100">
+            <tr v-for="m in shownMembers" :key="m.user_id" :class="{ 'opacity-60': !m.is_active }">
+              <td class="py-2 pr-3 align-top">
+                <div class="font-medium">{{ m.full_name }}</div>
+                <div class="text-xs text-gray-500">
+                  <span class="font-mono">{{ m.login }}</span>
+                  <template v-if="m.personnel_number"> · таб. № {{ m.personnel_number }}</template>
+                  <template v-if="!m.is_active"> · отключён</template>
+                </div>
+              </td>
+              <td class="py-2 pr-3 align-top text-gray-600">
+                <div>{{ m.organization || '—' }}</div>
+                <div class="text-xs text-gray-400">{{ m.position }}</div>
+              </td>
+              <td class="py-2 pr-3 align-top">
+                <div v-for="c in m.courses" :key="c.name" class="text-xs">
+                  {{ c.name }} — <span :class="memberStatusClass[c.status]">{{ c.status_label }}</span>
+                </div>
+              </td>
+              <td v-if="canEdit" class="py-2 align-top text-right whitespace-nowrap">
+                <button v-if="m.can_remove" @click="removeMember(m)" :disabled="removingId === m.user_id"
+                        class="text-xs text-red-600 hover:underline disabled:opacity-50">Убрать из потока</button>
+                <span v-else class="text-xs text-gray-400" :title="m.remove_blocked_reason">нельзя убрать</span>
+              </td>
+            </tr>
+          </tbody>
+        </table>
+        <div v-if="!shownMembers.length" class="text-sm text-gray-400 py-3">Никого не нашли</div>
+      </div>
+    </div>
+
     <template v-if="canEdit">
     <!-- Корпоративная установка: люди — из справочника ӨМГ (ASBR) -->
     <div v-if="appConfig.asbr_enabled" class="card mb-4">
@@ -409,8 +456,10 @@ import Modal from '@/components/Modal.vue'
 import Badge from '@/components/Badge.vue'
 import { useRole } from '@/composables/useRole'
 import AsbrPickModal from '@/components/AsbrPickModal.vue'
+import { useConfirm } from '@/composables/useConfirm'
 
 const toast = useToast()
+const { confirm } = useConfirm()
 const { canEdit } = useRole()
 const route = useRoute()
 const batchId = route.params.id
@@ -460,6 +509,43 @@ watch(manualModal, open => { if (open) loadOrganizations() })
 const orgName = id => {
   const o = organizations.value.find(x => x.id === id)
   return o ? (o.short_name || o.name) : ''
+}
+
+// ── Список сотрудников потока, «убрать из потока» ──
+const members = ref([])
+const memberSearch = ref('')
+const removingId = ref(null)
+const memberStatusClass = { passed: 'text-green-700', failed: 'text-red-600', in_progress: 'text-blue-700', assigned: 'text-gray-500' }
+const shownMembers = computed(() => {
+  const q = memberSearch.value.trim().toLowerCase()
+  if (!q) return members.value
+  return members.value.filter(m => [m.full_name, m.login, m.personnel_number].some(v => v && String(v).toLowerCase().includes(q)))
+})
+async function loadMembers() {
+  try { members.value = (await api.get(`/admin/batches/${batchId}/members`)).data } catch {}
+}
+watch(batchStats, loadMembers)
+async function removeMember(m) {
+  const started = m.courses.some(c => c.status !== 'assigned')
+  const ok = await confirm({
+    title: 'Убрать из потока?',
+    message: `${m.full_name} — курсы этого потока снимутся, из черновика протокола он тоже уберётся. `
+      + 'Учётная запись останется: потом его можно добавить в другой поток с тем же логином.'
+      + (started ? ` Он уже начинал тест (попыток: ${m.attempts}) — эти результаты удалятся.` : ''),
+    confirmText: 'Убрать', danger: true,
+  })
+  if (!ok) return
+  removingId.value = m.user_id
+  try {
+    await api.delete(`/admin/batches/${batchId}/users/${m.user_id}`)
+    toast.success(`${m.full_name} убран из потока`)
+    await refreshBatch()
+    await loadMembers()
+  } catch (e) {
+    toast.error(apiErrorMessage(e))
+  } finally {
+    removingId.value = null
+  }
 }
 
 async function refreshBatch() {
@@ -645,6 +731,7 @@ async function addUserManually() {
 
 onMounted(async () => {
   loadBatchOrgs()
+  loadMembers()
   const { data } = await api.get(`/admin/batches/${batchId}`)
   batch.value = data
   if (data.status === 'completed') {

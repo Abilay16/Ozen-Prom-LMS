@@ -30,8 +30,25 @@ class CourseMaterial(Base):
     url: Mapped[str | None] = mapped_column(Text)                 # for URLs/embeds
     file_size_bytes: Mapped[int | None] = mapped_column(Integer)
     sort_order: Mapped[int] = mapped_column(Integer, default=0)
+    # Папка внутри курса (Презентации, Нормативные документы…); NULL — без папки.
+    folder_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("course_material_folders.id", ondelete="SET NULL"), index=True
+    )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=lambda: datetime.now(timezone.utc)
     )
 
     course: Mapped["Course"] = relationship("Course", back_populates="materials")  # noqa
+
+
+class CourseMaterialFolder(Base):
+    """Папка материалов курса. Удаление папки материалы не удаляет —
+    они остаются в курсе без папки."""
+    __tablename__ = "course_material_folders"
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    course_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("courses.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    name: Mapped[str] = mapped_column(String(255), nullable=False)
+    sort_order: Mapped[int] = mapped_column(Integer, default=0, server_default="0")

@@ -657,3 +657,124 @@ async def rematch_user_courses(batch_id: UUID, user_id: UUID, db: DB, admin: Cur
 
     await db.flush()
     return {"courses": ", ".join(assigned_courses) or "—"}
+
+
+# ── Сотрудники потока: список и «убрать из потока» ────────────────────────────
+
+_STATUS_RU = {"assigned": "не начал", "in_progress": "в процессе", "passed": "сдал", "failed": "не сдал"}
+
+
+async def _member_blockers(db, batch_id: UUID, user_ids: set) -> dict:
+    """Почему человека нельзя убрать: протокол по потоку уже на подписи /
+    подписан или ему выдано удостоверение. {user_id: причина}."""
+    from app.models.protocol import Protocol, ProtocolParticipant, ProtocolStatus
+    if not user_ids:
+        return {}
+    rows = (await db.execute(
+        select(ProtocolParticipant.user_id, Protocol.protocol_number, Protocol.status, ProtocolParticipant.id)
+        .join(Protocol, Protocol.id == ProtocolParticipant.protocol_id)
+        .where(Protocol.batch_id == batch_id, ProtocolParticipant.user_id.in_(user_ids))
+    )).all()
+    out = {}
+    for uid, number, status, _ in rows:
+        if status != ProtocolStatus.draft:
+            out[uid] = f"в протоколе № {number}, который уже отправлен на подпись или подписан"
+    return out
+
+
+@router.get("/{batch_id}/members")
+async def list_batch_members(batch_id: UUID, db: DB, admin: CurrentAdmin):
+    """Сотрудники потока с их курсами — для списка на странице потока."""
+    from sqlalchemy import func
+    from app.models.assignment import UserCourseAssignment
+    from app.models.attempt import TestAttempt
+    from app.models.course import Course
+    from app.models.organization import Organization
+    from app.models.user import User
+
+    if not (await db.execute(select(TrainingBatch.id).where(TrainingBatch.id == batch_id))).first():
+        raise NotFoundError("Поток не найден")
+    q = (
+        select(UserCourseAssignment, User, Course.name, Organization)
+        .join(User, User.id == UserCourseAssignment.user_id)
+        .join(Course, Course.id == UserCourseAssignment.course_id)
+        .outerjoin(Organization, Organization.id == User.organization_id)
+        .where(UserCourseAssignment.batch_id == batch_id)
+        .order_by(User.full_name, Course.name)
+    )
+    org_id = org_scope_id(admin)
+    if org_id:
+        q = q.where(User.organization_id == org_id)
+    rows = (await db.execute(q)).all()
+
+    attempts = dict((await db.execute(
+        select(TestAttempt.user_id, func.count())
+        .join(UserCourseAssignment, UserCourseAssignment.id == TestAttempt.assignment_id)
+        .where(UserCourseAssignment.batch_id == batch_id).group_by(TestAttempt.user_id)
+    )).all())
+    members: dict = {}
+    for a, u, course_name, org in rows:
+        m = members.setdefault(u.id, {
+            "user_id": str(u.id), "full_name": u.full_name, "login": u.login,
+            "personnel_number": u.personnel_number, "position": u.position_raw,
+            "organization": (org.short_name or org.name) if org else None,
+            "is_active": u.is_active, "courses": [], "attempts": attempts.get(u.id, 0),
+        })
+        status = a.status.value if hasattr(a.status, "value") else str(a.status)
+        m["courses"].append({"name": course_name, "status": status, "status_label": _STATUS_RU.get(status, status)})
+    blockers = await _member_blockers(db, batch_id, set(members))
+    for uid, m in members.items():
+        reason = blockers.get(uid) or (
+            "уже сдал — включите его в протокол" if any(c["status"] == "passed" for c in m["courses"]) else None)
+        m["can_remove"] = reason is None
+        m["remove_blocked_reason"] = reason
+    return list(members.values())
+
+
+@router.delete("/{batch_id}/users/{user_id}")
+async def remove_batch_member(batch_id: UUID, user_id: UUID, db: DB, admin: CurrentSuperAdmin):
+    """Убрать сотрудника из потока (не пришёл: больничный, отпуск…).
+
+    Снимаются его курсы этого потока и строка в черновике протокола потока.
+    Учётная запись остаётся — человека можно добавить в следующий поток.
+    Нельзя, если он уже сдал или попал в протокол на подписи/подписанный."""
+    from sqlalchemy import delete as sa_delete, func
+    from app.models.assignment import UserCourseAssignment, AssignmentStatus
+    from app.models.attempt import TestAttempt
+    from app.models.protocol import Protocol, ProtocolParticipant
+    from app.models.user import User
+
+    assignments = (await db.execute(select(UserCourseAssignment).where(
+        UserCourseAssignment.batch_id == batch_id, UserCourseAssignment.user_id == user_id,
+    ))).scalars().all()
+    if not assignments:
+        raise NotFoundError("Сотрудника нет в этом потоке")
+    reason = (await _member_blockers(db, batch_id, {user_id})).get(user_id)
+    if not reason and any(a.status == AssignmentStatus.passed for a in assignments):
+        reason = "уже сдал — включите его в протокол"
+    if reason:
+        raise ConflictError(f"Убрать нельзя: {reason}.")
+
+    ids = [a.id for a in assignments]
+    attempts = (await db.execute(
+        select(func.count()).select_from(TestAttempt).where(TestAttempt.assignment_id.in_(ids))
+    )).scalar()
+    drafts = (await db.execute(
+        select(ProtocolParticipant.id).join(Protocol, Protocol.id == ProtocolParticipant.protocol_id)
+        .where(Protocol.batch_id == batch_id, ProtocolParticipant.user_id == user_id)
+    )).scalars().all()
+    if drafts:
+        await db.execute(sa_delete(ProtocolParticipant).where(ProtocolParticipant.id.in_(drafts)))
+    # Попытки привязаны к назначению и удаляются вместе с ним (каскад).
+    await db.execute(sa_delete(UserCourseAssignment).where(UserCourseAssignment.id.in_(ids)))
+
+    user = (await db.execute(select(User).where(User.id == user_id))).scalar_one()
+    if user.batch_id == batch_id:
+        # «Текущий поток» человека — последний из оставшихся.
+        user.batch_id = (await db.execute(
+            select(UserCourseAssignment.batch_id).where(
+                UserCourseAssignment.user_id == user_id, UserCourseAssignment.batch_id.isnot(None))
+            .order_by(UserCourseAssignment.assigned_at.desc()).limit(1)
+        )).scalar_one_or_none()
+    await db.flush()
+    return {"removed_courses": len(ids), "removed_attempts": attempts, "removed_from_protocols": len(drafts)}

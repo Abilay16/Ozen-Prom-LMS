@@ -4,7 +4,7 @@ from app.models.batch import TrainingBatch
 from app.models.discipline import Discipline
 from app.models.position import Position
 from app.models.course import Course
-from app.models.material import CourseMaterial
+from app.models.material import CourseMaterial, CourseMaterialFolder
 from app.models.test import Test, TestQuestion, TestQuestionOption
 from app.models.assignment import UserCourseAssignment
 from app.models.attempt import TestAttempt, TestAttemptAnswer
@@ -20,7 +20,7 @@ from app.models.asbr import AsbrEmployee, AsbrSyncRun
 __all__ = [
     "Organization", "User", "AdminUser",
     "TrainingBatch", "Discipline", "Position",
-    "Course", "CourseMaterial",
+    "Course", "CourseMaterial", "CourseMaterialFolder",
     "Test", "TestQuestion", "TestQuestionOption",
     "UserCourseAssignment",
     "TestAttempt", "TestAttemptAnswer",

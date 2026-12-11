@@ -79,6 +79,7 @@ async def get_course_detail(assignment_id: UUID, db: DB, learner: CurrentLearner
         select(UserCourseAssignment)
         .options(
             selectinload(UserCourseAssignment.course).selectinload(Course.materials),
+            selectinload(UserCourseAssignment.course).selectinload(Course.folders),
             selectinload(UserCourseAssignment.discipline),
             selectinload(UserCourseAssignment.batch),
             selectinload(UserCourseAssignment.attempts),
@@ -100,6 +101,8 @@ async def get_course_detail(assignment_id: UUID, db: DB, learner: CurrentLearner
         a["test_title"] = t["title"] if t else None
         a["test_language"] = t["language"] if t else None
     data["tests"] = tests
+    # Папки материалов — в порядке, заданном в админке (материалы ссылаются по folder_id).
+    data["course"]["folders"] = [{"id": str(f.id), "name": f.name} for f in assignment.course.folders]
     return data
 
 
