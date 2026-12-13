@@ -15,7 +15,7 @@
       </div>
       <div class="flex items-center gap-3 shrink-0">
         <button v-if="batch && canEdit" @click="openEdit" class="text-sm text-blue-600 hover:underline">Изменить</button>
-        <Badge v-if="batch" :variant="statusVariant(batch.status)">{{ statusLabel(batch.status) }}</Badge>
+        <Badge v-if="batch" :variant="statusVariant(batch.status)">{{ statusLabel(batch) }}</Badge>
       </div>
     </div>
 
@@ -828,7 +828,16 @@ function statusVariant(s) {
   }[s] || 'neutral'
 }
 
-function statusLabel(s) {
-  return { draft: 'Черновик', processing: 'Обработка', completed: 'Завершён', archived: 'Архив' }[s] || s
+// «completed» у потока значит «сотрудники добавлены», а не «обучение
+// окончено» — показываем этап по датам потока.
+function statusLabel(b) {
+  const s = b?.status
+  if (s === 'completed') {
+    const today = new Date().toISOString().slice(0, 10)
+    if (b.exam_date && b.exam_date < today) return 'Экзамен прошёл'
+    if (b.start_date && b.start_date > today) return 'Запланирован'
+    return 'Идёт обучение'
+  }
+  return { draft: 'Черновик', processing: 'Обработка', archived: 'Архив' }[s] || s
 }
 </script>

@@ -89,7 +89,7 @@
             </div>
           </RouterLink>
           <div class="flex flex-col items-end gap-2">
-            <Badge :variant="statusVariant(b.status)">{{ statusLabel(b.status) }}</Badge>
+            <Badge :variant="statusVariant(b.status)">{{ statusLabel(b) }}</Badge>
             <button v-if="canEdit" @click="deleteBatch(b)" class="text-xs text-red-400 hover:text-red-600">Удалить</button>
           </div>
         </div>
@@ -220,8 +220,17 @@ function statusVariant(s) {
   }[s] || 'neutral'
 }
 
-function statusLabel(s) {
-  return { draft: 'Черновик', processing: 'Обработка', completed: 'Завершён', archived: 'Архив' }[s] || s
+// «completed» у потока значит «сотрудники добавлены», а не «обучение
+// окончено» — показываем этап по датам потока.
+function statusLabel(b) {
+  const s = b?.status
+  if (s === 'completed') {
+    const today = new Date().toISOString().slice(0, 10)
+    if (b.exam_date && b.exam_date < today) return 'Экзамен прошёл'
+    if (b.start_date && b.start_date > today) return 'Запланирован'
+    return 'Идёт обучение'
+  }
+  return { draft: 'Черновик', processing: 'Обработка', archived: 'Архив' }[s] || s
 }
 
 async function deleteBatch(b) {
