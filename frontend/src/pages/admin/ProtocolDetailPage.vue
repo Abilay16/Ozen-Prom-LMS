@@ -431,7 +431,16 @@ watch(() => form.value.batch_id, () => {
     form.value.discipline_id = ''
   }
   applyBatchCategory()
+  applyTypeDiscipline()
 })
+// Поток с несколькими дисциплинами: протокол БиОТ — по дисциплине БиОТ
+// (код дисциплины совпадает с кодом вида обучения).
+function applyTypeDiscipline() {
+  if (!isNew.value || batchDisciplines.value.length < 2) return
+  const code = selectedTrainingType.value?.code?.toLowerCase()
+  const d = code && batchDisciplines.value.find(x => String(x.code || '').toLowerCase() === code)
+  if (d) form.value.discipline_id = d.id
+}
 // Категория потока (ИТР / рабочие) — сразу в новый протокол: через тот же
 // выбор, что и вручную, чтобы вместе с ней встал и срок.
 function applyBatchCategory() {
@@ -567,6 +576,7 @@ function applyTrainingTypeDefaults() {
   form.value.validity_years_override = null
   form.value.staff_category = null
   applyBatchCategory()
+  applyTypeDiscipline()
 }
 
 async function saveMainForm() {

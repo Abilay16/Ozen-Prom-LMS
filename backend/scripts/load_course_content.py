@@ -213,6 +213,7 @@ async def main():
     ap.add_argument("--pass-score", type=int, default=70)
     ap.add_argument("--only", help="ключи курсов через запятую")
     ap.add_argument("--materials-only", action="store_true", help="тесты не трогать")
+    ap.add_argument("--tests-only", action="store_true", help="материалы не трогать")
     ap.add_argument("--create-missing", action="store_true",
                     help="создать курсы, которых нет (для локальной проверки)")
     args = ap.parse_args()
@@ -235,7 +236,8 @@ async def main():
             print(f"== {key}: «{course.name}»")
             if not args.materials_only:
                 await load_tests(db, course, spec["tests"], args.bundle, args.pass_score, args.apply)
-            await load_materials(db, course, spec["materials"], args.bundle, args.apply, pool, pending)
+            if not args.tests_only:
+                await load_materials(db, course, spec["materials"], args.bundle, args.apply, pool, pending)
         if args.apply:
             await db.commit()
             print("Записано в базу.")

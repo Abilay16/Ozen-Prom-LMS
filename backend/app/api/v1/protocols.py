@@ -4,7 +4,7 @@ from datetime import date, datetime, timezone
 
 from pydantic import BaseModel, Field
 from fastapi import APIRouter, Response, HTTPException, Query
-from sqlalchemy import select, text
+from sqlalchemy import func, select, text
 from sqlalchemy.orm import selectinload
 
 from app.api.pagination import paged
@@ -576,8 +576,17 @@ async def request_signatures(protocol_id: UUID, db: DB, admin: CurrentSuperAdmin
     if protocol.status != ProtocolStatus.draft:
         raise ConflictError("Только черновик можно отправить на подпись")
     if not protocol.commission_members:
-        from fastapi import HTTPException
         raise HTTPException(status_code=400, detail="Добавьте состав комиссии перед отправкой на подпись")
+    if not protocol.participants:
+        raise HTTPException(status_code=400, detail="В протоколе нет участников")
+    no_result = [p.full_name for p in protocol.participants if p.result is None]
+    if no_result:
+        # Без результата человек не получит удостоверение, а после подписи
+        # протокол уже не поправить.
+        raise HTTPException(
+            status_code=400,
+            detail="Укажите результат (сдал / не сдал): " + ", ".join(no_result[:5]) + (" и др." if len(no_result) > 5 else ""),
+        )
     protocol.status = ProtocolStatus.awaiting_signatures
     await db.commit()
     return await _get_protocol_or_404(protocol_id, db)
@@ -793,9 +802,26 @@ async def remove_participant(
 
 # ── Import participants from batch ────────────────────────────────────────────
 
-def _discipline_filter(protocol: Protocol) -> list:
-    """Протокол по одной дисциплине — только сдавшие её."""
-    return [UserCourseAssignment.discipline_id == protocol.discipline_id] if protocol.discipline_id else []
+async def _discipline_filter(protocol: Protocol, db) -> list:
+    """Протокол по одной дисциплине — только сдавшие её.
+
+    Если дисциплина не выбрана, а в потоке их несколько, берём ту, что
+    соответствует виду обучения протокола (код дисциплины = код вида):
+    иначе в протокол БиОТ попадали сдавшие ГО или ПТМ, но не сдавшие БиОТ."""
+    if protocol.discipline_id:
+        return [UserCourseAssignment.discipline_id == protocol.discipline_id]
+    if not (protocol.batch_id and protocol.training_type_id):
+        return []
+    from app.models.discipline import Discipline
+    batch = await db.get(TrainingBatch, protocol.batch_id)
+    tt = await db.get(TrainingType, protocol.training_type_id)
+    ids = [UUID(str(i)) for i in (batch.discipline_ids or [])] if batch else []
+    if not (ids and tt and tt.code):
+        return []
+    matched = (await db.execute(
+        select(Discipline.id).where(Discipline.id.in_(ids), func.lower(Discipline.code) == tt.code.lower())
+    )).scalars().all()
+    return [UserCourseAssignment.discipline_id.in_(matched)] if matched else []
 
 
 @router.post("/{protocol_id}/import-participants")
@@ -815,6 +841,8 @@ async def import_participants_from_batch(protocol_id: UUID, db: DB, admin: Curre
     if protocol.status == ProtocolStatus.awaiting_signatures:
         raise HTTPException(status_code=409, detail="Протокол на подписи, изменение участников недоступно")
 
+    discipline_filter = await _discipline_filter(protocol, db)
+
     # Distinct users assigned to this batch WHO HAVE PASSED.
     # We only import passed participants — users with other statuses are silently skipped.
     # This avoids blocking the import when some batch members haven't started yet.
@@ -824,7 +852,7 @@ async def import_participants_from_batch(protocol_id: UUID, db: DB, admin: Curre
         .where(
             UserCourseAssignment.batch_id == protocol.batch_id,
             UserCourseAssignment.status == AssignmentStatus.passed,
-            *_discipline_filter(protocol),
+            *discipline_filter,
         )
         .distinct()
         .options(selectinload(User.position), selectinload(User.organization))
@@ -848,7 +876,7 @@ async def import_participants_from_batch(protocol_id: UUID, db: DB, admin: Curre
             .where(
                 UserCourseAssignment.batch_id == protocol.batch_id,
                 UserCourseAssignment.status == AssignmentStatus.passed,
-                *_discipline_filter(protocol),
+                *discipline_filter,
             )
             .group_by(UserCourseAssignment.user_id)
         )
@@ -906,6 +934,9 @@ async def import_participants_from_batch(protocol_id: UUID, db: DB, admin: Curre
             position=position_str,
             education=user.education,
             sort_order=len(protocol.participants) + i,
+            # Импортируются только сдавшие тест — результат известен сразу,
+            # комиссия может поменять его до отправки на подпись.
+            result=ParticipantResult.passed,
         ))
         added.append(user.full_name)
 

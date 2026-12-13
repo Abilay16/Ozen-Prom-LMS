@@ -303,6 +303,7 @@ async def test_superadmin_can_request_signatures(http, db):
     tt = await make_training_type(db)
     protocol = await make_protocol(db, admin, tt)
     await make_commission_member(db, protocol, admin, role=CommissionRole.member)
+    db.add(ProtocolParticipant(protocol_id=protocol.id, full_name="Иванов И.", result=ParticipantResult.passed))
     await db.commit()
 
     resp = await http.post(
