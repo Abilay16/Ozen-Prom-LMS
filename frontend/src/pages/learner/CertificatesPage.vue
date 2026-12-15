@@ -76,7 +76,7 @@
           <div class="cert__name">{{ courseName(c.course_variant, c.training_type) || 'Проверка знаний' }}</div>
           <div class="cert__meta">
             <span>№ <span class="font-mono">{{ c.certificate_number }}</span></span>
-            <span>до {{ formatDate(c.valid_until) }}</span>
+            <span>{{ c.valid_until ? `до ${formatDate(c.valid_until)}` : 'бессрочно' }}</span>
           </div>
         </div>
         <ChevronRight :size="20" class="cert__chev" />

@@ -49,7 +49,7 @@
             <td class="px-4 py-3 text-gray-600 text-xs">{{ c.organization_name ?? '—' }}</td>
             <td class="px-4 py-3 text-gray-600">{{ formatDate(c.issued_date) }}</td>
             <td class="px-4 py-3" :class="isExpired(c.valid_until) ? 'text-red-600' : isExpiringSoon(c.valid_until) ? 'text-orange-500' : 'text-gray-600'">
-              {{ formatDate(c.valid_until) }}
+              {{ c.valid_until ? formatDate(c.valid_until) : 'бессрочно' }}
               <span v-if="isExpired(c.valid_until)" class="text-xs ml-1">(истекло)</span>
               <span v-else-if="isExpiringSoon(c.valid_until)" class="text-xs ml-1">(скоро)</span>
             </td>

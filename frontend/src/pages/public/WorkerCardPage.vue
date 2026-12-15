@@ -111,7 +111,7 @@
                   'text-orange-600': c.status === 'expiring_soon',
                   'text-red-600': c.status === 'expired',
                 }"
-              >{{ formatDate(c.valid_until) }}</div>
+              >{{ c.valid_until ? formatDate(c.valid_until) : 'бессрочно' }}</div>
             </div>
 
             <div class="ml-2 text-gray-300 text-lg">›</div>

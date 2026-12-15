@@ -962,6 +962,7 @@ async def _do_issue_certificates(protocol: Protocol, db) -> tuple[list[str], lis
     )
     training_type = tt_result.scalar_one_or_none()
     validity_years = protocol.validity_years_override or (training_type.validity_years if training_type else 1)
+    # validity_years == 0 у вида обучения — удостоверение бессрочное.
 
     # Load organization name (from protocol or batch)
     org_name = None
@@ -1026,10 +1027,13 @@ async def _do_issue_certificates(protocol: Protocol, db) -> tuple[list[str], lis
         next_seq += 1
 
         issued_date = protocol.exam_date
-        try:
-            valid_until = issued_date.replace(year=issued_date.year + validity_years)
-        except ValueError:
-            valid_until = issued_date.replace(year=issued_date.year + validity_years, day=28)
+        if not validity_years:
+            valid_until = None  # срок 0 — бессрочно (ГО: обучаются один раз)
+        else:
+            try:
+                valid_until = issued_date.replace(year=issued_date.year + validity_years)
+            except ValueError:
+                valid_until = issued_date.replace(year=issued_date.year + validity_years, day=28)
 
         cert = Certificate(
             certificate_number=cert_number,

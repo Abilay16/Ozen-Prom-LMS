@@ -87,7 +87,7 @@
             <div v-if="validityCategoryOptions.length">
               <label class="block text-xs text-gray-500 mb-1">{{ validityCategoryLabel }}</label>
               <select v-model="categoryKey" :disabled="!isDraft" class="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm disabled:bg-gray-50 disabled:text-gray-500">
-                <option value="">— по умолчанию ({{ selectedTrainingType?.validity_years }} г.) —</option>
+                <option value="">— по умолчанию ({{ selectedTrainingType?.validity_years ? `${selectedTrainingType.validity_years} г.` : 'бессрочно' }}) —</option>
                 <option v-for="opt in validityCategoryOptions" :key="opt.key" :value="opt.key">{{ opt.label }}</option>
               </select>
             </div>

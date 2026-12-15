@@ -91,7 +91,7 @@
 
             <div style="font-size:9pt; margin-bottom:8px;">
               Действительно до
-              <span style="font-weight:bold; color:#1a7a1a;">{{ formatDate(cert.valid_until) }}</span>
+              <span style="font-weight:bold; color:#1a7a1a;">{{ validUntilText }}</span>
               <br/>
               <span style="font-size:8pt; color:#555;">дейін жарамды</span>
             </div>
@@ -231,7 +231,7 @@
             <div style="font-size:10pt; margin-bottom:16px;">
               Действительно до
               <span :style="isExpired ? 'color:red; font-weight:bold;' : 'font-weight:bold;'">
-                {{ formatDate(cert.valid_until) }}
+                {{ validUntilText }}
                 <span v-if="isExpired"> (истекло)</span>
               </span>
               {{ validUntilYear }} г.
@@ -338,7 +338,7 @@
           <div style="text-align:center;">
             <div style="color:#777; font-size:11px;">Действительно до / Жарамды</div>
             <div :style="isExpired ? 'color:red;font-weight:bold;' : 'color:#1a7a1a;font-weight:bold;'">
-              {{ formatDate(cert.valid_until) }}
+              {{ validUntilText }}
               <span v-if="isExpired"> (истекло)</span>
             </div>
           </div>
@@ -470,6 +470,11 @@ const isExpired = computed(() => {
 function stripLeadingNr(s) {
   return s ? s.replace(/^[№#] */, '') : s
 }
+
+// Без даты окончания — бессрочное удостоверение (ГО: обучаются один раз).
+const validUntilText = computed(() =>
+  props.cert?.valid_until ? formatDate(props.cert.valid_until) : 'бессрочно / мерзімсіз'
+)
 
 function formatDate(d) {
   if (!d) return '—'

@@ -146,3 +146,21 @@ async def test_manual_issue_certs_is_idempotent_after_auto_issue(http, db):
     assert issue_resp.status_code == 200, issue_resp.text
     # No new certificates should be issued (all already have one)
     assert issue_resp.json()["issued"] == []
+
+
+async def test_zero_validity_issues_open_ended_certificate(http, db):
+    """ГО: срок 0 лет — удостоверение без даты окончания (бессрочное)."""
+    from sqlalchemy import select
+    from app.models.certificate import Certificate
+    from app.models.training_type import TrainingType
+    admin, token, protocol = await _protocol_awaiting_with_participants(db, [ParticipantResult.passed])
+    tt = await db.get(TrainingType, protocol.training_type_id)
+    tt.validity_years = 0
+    await db.commit()
+    pid = protocol.id
+
+    resp = await _sign(http, token, protocol)
+    assert resp.status_code == 200, resp.text
+    db.expire_all()
+    cert = (await db.execute(select(Certificate).where(Certificate.protocol_id == pid))).scalar_one()
+    assert cert.valid_until is None
