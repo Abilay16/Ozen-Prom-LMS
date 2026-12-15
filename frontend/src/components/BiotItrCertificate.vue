@@ -11,8 +11,9 @@
       <!-- Реквизиты организации — из настроек установки -->
       <div class="org org--kz"><div v-for="(l, i) in orgKz" :key="i">{{ l }}</div></div>
       <div class="org org--ru"><div v-for="(l, i) in orgRu" :key="i">{{ l }}</div></div>
-      <div class="signer-title">{{ appConfig.cert_signer_title }}</div>
-      <div class="signer-name">{{ appConfig.cert_signer_name }}</div>
+      <!-- Подписант — выбранный в протоколе (руководитель или замещающий) -->
+      <div class="signer-title">{{ protocol?.cert_signer_title || appConfig.cert_signer_title }}</div>
+      <div class="signer-name">{{ protocol?.cert_signer_name || appConfig.cert_signer_name }}</div>
       <div class="city">қала / город {{ appConfig.org_city }}</div>
 
       <!-- ФИО -->

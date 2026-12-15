@@ -360,6 +360,8 @@ async def verify_certificate(cert_id: UUID, db: DB):
             "protocol_number": proto.protocol_number,
             "exam_date": proto.exam_date,
             "check_type": proto.check_type.value if proto.check_type else None,
+            "cert_signer_name": proto.cert_signer_name,
+            "cert_signer_title": proto.cert_signer_title,
             "commission_members": [
                 {
                     "id": m.id,
@@ -443,6 +445,8 @@ async def verify_certificate_protocol(cert_id: UUID, db: DB):
         "check_type": proto.check_type.value if proto.check_type else None,
         "order_number": proto.order_number,
         "order_date": proto.order_date,
+        "cert_signer_name": proto.cert_signer_name,
+        "cert_signer_title": proto.cert_signer_title,
         "legal_basis": proto.legal_basis,
         "regulatory_docs": proto.regulatory_docs,
         "organization_name": proto.organization.name if proto.organization else (proto.batch.name if proto.batch else None),
