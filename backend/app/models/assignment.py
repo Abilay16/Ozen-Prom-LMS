@@ -2,7 +2,7 @@ import uuid
 from datetime import datetime, timezone
 from enum import Enum
 
-from sqlalchemy import ForeignKey, DateTime, Enum as SAEnum
+from sqlalchemy import ForeignKey, DateTime, Integer, Enum as SAEnum
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.core.database import Base
@@ -38,6 +38,8 @@ class UserCourseAssignment(Base):
         DateTime(timezone=True), default=lambda: datetime.now(timezone.utc)
     )
     completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # Попытки, выданные админом на пересдачу сверх лимита теста.
+    extra_attempts: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
 
     # Relationships
     user: Mapped["User"] = relationship("User", back_populates="assignments")  # noqa

@@ -131,8 +131,62 @@ class StartTest(BaseModel):
     test_id: Optional[UUID] = None
 
 
+def _attempt_deadline(attempt: TestAttempt, test: Test):
+    from datetime import timedelta
+    if not (test.time_limit_minutes and attempt.started_at):
+        return None
+    return attempt.started_at + timedelta(minutes=test.time_limit_minutes)
+
+
+async def _load_test_full(db, test_id) -> Test:
+    return (await db.execute(
+        select(Test)
+        .options(selectinload(Test.questions).selectinload(TestQuestion.options))
+        .where(Test.id == test_id)
+    )).scalar_one()
+
+
+def _attempt_payload(attempt: TestAttempt, test: Test) -> dict:
+    """Вопросы попытки без правильных ответов. Варианты ответа перемешаны,
+    но одинаково при каждом открытии этой попытки."""
+    import random
+    from app.api.v1.tests import question_out
+    by_id = {str(q.id): q for q in test.questions}
+    ids = attempt.question_ids or list(by_id)
+    questions = []
+    for qid in ids:
+        q = by_id.get(qid)
+        if not q:
+            continue
+        out = question_out(q, with_answers=False)
+        random.Random(f"{attempt.id}:{qid}").shuffle(out["options"])
+        questions.append(out)
+    deadline = _attempt_deadline(attempt, test)
+    return {
+        "attempt_id": str(attempt.id),
+        "test_id": str(test.id),
+        "test_title": test.title,
+        "test_language": test.language,
+        "time_limit_minutes": test.time_limit_minutes,
+        "ends_at": deadline.isoformat() if deadline else None,
+        "pass_score": test.pass_score,
+        "total_questions": len(questions),
+        "questions": questions,
+        "draft_answers": attempt.draft_answers or {},
+    }
+
+
+def _attempt_limit(test: Test, assignment: UserCourseAssignment) -> int:
+    """0 — без ограничения; иначе лимит теста плюс выданные на пересдачу."""
+    return test.max_attempts + (assignment.extra_attempts or 0) if test.max_attempts > 0 else 0
+
+
 @router.post("/me/courses/{assignment_id}/start-test")
 async def start_test(assignment_id: UUID, db: DB, learner: CurrentLearner, body: Optional[StartTest] = None):
+    import random
+    from datetime import datetime, timezone
+    from app.services.tests.engine import TestEngineService
+
     result = await db.execute(
         select(UserCourseAssignment).where(
             UserCourseAssignment.id == assignment_id,
@@ -145,47 +199,83 @@ async def start_test(assignment_id: UUID, db: DB, learner: CurrentLearner, body:
     if assignment.status == AssignmentStatus.passed:
         raise ForbiddenError("Курс уже пройден")
 
-    test = await _pick_test(db, assignment, body.test_id if body else None)
-
     # Попытки считаются на курс, а не на вариант: смена языка или варианта
     # не даёт новых попыток.
-    att_result = await db.execute(
+    attempts = (await db.execute(
         select(TestAttempt).where(
             TestAttempt.assignment_id == assignment_id,
             TestAttempt.user_id == learner.id,
         )
-    )
-    attempts = att_result.scalars().all()
-    if test.max_attempts > 0 and len(attempts) >= test.max_attempts:
-        raise ForbiddenError("Попытки исчерпаны")
+    )).scalars().all()
+
+    # Незавершённая попытка (закрыли вкладку, сел телефон) — продолжаем её:
+    # те же вопросы, тот же таймер, сохранённые ответы. Если время вышло —
+    # засчитываем то, что успели сохранить.
+    open_attempt = next((a for a in attempts if a.status == AttemptStatus.in_progress), None)
+    if open_attempt:
+        open_test = await _load_test_full(db, open_attempt.test_id)
+        deadline = _attempt_deadline(open_attempt, open_test)
+        if deadline is None or datetime.now(timezone.utc) < deadline:
+            return _attempt_payload(open_attempt, open_test)
+        draft = [{"question_id": q, "option_id": o} for q, o in (open_attempt.draft_answers or {}).items()]
+        await TestEngineService(db).calculate_result(open_attempt, draft, saved_in_time=True)
+        # Фиксируем сразу: ниже возможна ошибка «попытки исчерпаны», и откат
+        # вернул бы попытку в «в процессе».
+        await db.commit()
+        await db.refresh(assignment)
+        if assignment.status == AssignmentStatus.passed:
+            raise ForbiddenError("Время прошлой попытки вышло — по сохранённым ответам тест сдан")
+
+    test = await _pick_test(db, assignment, body.test_id if body else None)
+    limit = _attempt_limit(test, assignment)
+    if limit and len(attempts) >= limit:
+        raise ForbiddenError("Попытки исчерпаны. Для пересдачи обратитесь к администратору.")
+
+    loaded_test = await _load_test_full(db, test.id)
+    ids = [str(q.id) for q in loaded_test.questions]
+    if loaded_test.exam_question_count and loaded_test.exam_question_count < len(ids):
+        ids = random.sample(ids, loaded_test.exam_question_count)
+    else:
+        random.shuffle(ids)
 
     attempt = TestAttempt(
         user_id=learner.id,
         assignment_id=assignment_id,
         test_id=test.id,
         attempt_number=len(attempts) + 1,
+        question_ids=ids,
     )
     db.add(attempt)
     assignment.status = AssignmentStatus.in_progress
     await db.flush()
+    return _attempt_payload(attempt, loaded_test)
 
-    # Return questions WITHOUT correct answers
-    from app.api.v1.tests import question_out
-    t_result = await db.execute(
-        select(Test)
-        .options(selectinload(Test.questions).selectinload(TestQuestion.options))
-        .where(Test.id == test.id)
-    )
-    loaded_test = t_result.scalar_one()
-    return {
-        "attempt_id": str(attempt.id),
-        "test_id": str(loaded_test.id),
-        "test_title": loaded_test.title,
-        "test_language": loaded_test.language,
-        "time_limit_minutes": loaded_test.time_limit_minutes,
-        "total_questions": len(loaded_test.questions),
-        "questions": [question_out(q, with_answers=False) for q in loaded_test.questions],
+
+class DraftAnswers(BaseModel):
+    answers: dict[str, Optional[str]]  # {question_id: option_id}
+
+
+@router.put("/me/tests/{attempt_id}/draft")
+async def save_draft(attempt_id: UUID, body: DraftAnswers, db: DB, learner: CurrentLearner):
+    """Автосохранение ответов во время экзамена."""
+    from datetime import datetime, timezone
+    attempt = (await db.execute(
+        select(TestAttempt).where(TestAttempt.id == attempt_id, TestAttempt.user_id == learner.id)
+    )).scalar_one_or_none()
+    if not attempt:
+        raise NotFoundError("Попытка не найдена")
+    if attempt.status != AttemptStatus.in_progress:
+        raise ForbiddenError("Тест уже отправлен")
+    test = (await db.execute(select(Test).where(Test.id == attempt.test_id))).scalar_one()
+    deadline = _attempt_deadline(attempt, test)
+    if deadline and datetime.now(timezone.utc) > deadline:
+        raise ForbiddenError("Время теста вышло")
+    allowed = set(attempt.question_ids or [])
+    attempt.draft_answers = {
+        q: o for q, o in body.answers.items() if o and (not allowed or q in allowed)
     }
+    await db.flush()
+    return {"saved": len(attempt.draft_answers)}
 
 
 class SubmitAnswers(BaseModel):

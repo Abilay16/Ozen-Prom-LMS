@@ -183,6 +183,14 @@ async def test_learner_picks_variant_and_language(http, db, monkeypatch, tmp_pat
     resp = await http.post(f"/api/v1/learner/me/courses/{assignment.id}/start-test", headers=auth(token))
     assert resp.status_code == 422  # тестов несколько — надо выбрать
 
+    # Чужой тест не выбрать.
+    other = await _course(db)
+    await db.commit()
+    resp = await http.post(f"/api/v1/admin/tests/courses/{other.id}", headers=auth(admin_token), json={})
+    resp = await http.post(f"/api/v1/learner/me/courses/{assignment.id}/start-test",
+                           headers=auth(token), json={"test_id": resp.json()["id"]})
+    assert resp.status_code == 404
+
     pick = next(t for t in detail["tests"] if t["title"] == "Электрогазосварка" and t["language"] == "kk")
     resp = await http.post(f"/api/v1/learner/me/courses/{assignment.id}/start-test",
                            headers=auth(token), json={"test_id": pick["id"]})
@@ -192,13 +200,6 @@ async def test_learner_picks_variant_and_language(http, db, monkeypatch, tmp_pat
     assert "is_correct" not in resp.text
     assert all("Өрт" in q["text"] or "Қандай" in q["text"] for q in data["questions"])
 
-    # Чужой тест не выбрать.
-    other = await _course(db)
-    await db.commit()
-    resp = await http.post(f"/api/v1/admin/tests/courses/{other.id}", headers=auth(admin_token), json={})
-    resp = await http.post(f"/api/v1/learner/me/courses/{assignment.id}/start-test",
-                           headers=auth(token), json={"test_id": resp.json()["id"]})
-    assert resp.status_code == 404
 
 
 async def test_delete_test_with_attempts_refused(http, db, monkeypatch, tmp_path):

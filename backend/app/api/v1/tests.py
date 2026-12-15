@@ -47,6 +47,7 @@ def test_out(t: Test, questions: bool = False, question_count: int | None = None
         "pass_score": t.pass_score,
         "max_attempts": t.max_attempts,
         "time_limit_minutes": t.time_limit_minutes,
+        "exam_question_count": t.exam_question_count,
         "show_correct_answers": t.show_correct_answers,
     }
     if questions:
@@ -91,6 +92,7 @@ class TestCreate(BaseModel):
     pass_score: int = 70
     max_attempts: int = 3
     time_limit_minutes: int = 0
+    exam_question_count: int = 0
     show_correct_answers: bool = False
 
 
@@ -101,6 +103,7 @@ class TestUpdate(BaseModel):
     pass_score: Optional[int] = None
     max_attempts: Optional[int] = None
     time_limit_minutes: Optional[int] = None
+    exam_question_count: Optional[int] = None
     show_correct_answers: Optional[bool] = None
 
 
@@ -130,6 +133,9 @@ async def update_test(test_id: UUID, body: TestUpdate, db: DB, admin: CurrentAdm
         data["title"] = (data["title"] or "").strip() or None
     if "pass_score" in data and not 1 <= (data["pass_score"] or 0) <= 100:
         raise BadRequestError("Проходной балл — от 1 до 100%")
+    for k in ("exam_question_count", "time_limit_minutes", "max_attempts"):
+        if (data.get(k) or 0) < 0:
+            raise BadRequestError("Значение не может быть отрицательным")
     for k, v in data.items():
         setattr(test, k, v)
     await db.flush()

@@ -712,6 +712,11 @@ async def list_batch_members(batch_id: UUID, db: DB, admin: CurrentAdmin):
         .join(UserCourseAssignment, UserCourseAssignment.id == TestAttempt.assignment_id)
         .where(UserCourseAssignment.batch_id == batch_id).group_by(TestAttempt.user_id)
     )).all())
+    best = dict((await db.execute(
+        select(TestAttempt.assignment_id, func.max(TestAttempt.score_percent))
+        .join(UserCourseAssignment, UserCourseAssignment.id == TestAttempt.assignment_id)
+        .where(UserCourseAssignment.batch_id == batch_id).group_by(TestAttempt.assignment_id)
+    )).all())
     members: dict = {}
     for a, u, course_name, org in rows:
         m = members.setdefault(u.id, {
@@ -721,7 +726,10 @@ async def list_batch_members(batch_id: UUID, db: DB, admin: CurrentAdmin):
             "is_active": u.is_active, "courses": [], "attempts": attempts.get(u.id, 0),
         })
         status = a.status.value if hasattr(a.status, "value") else str(a.status)
-        m["courses"].append({"name": course_name, "status": status, "status_label": _STATUS_RU.get(status, status)})
+        m["courses"].append({
+            "assignment_id": str(a.id), "name": course_name, "status": status,
+            "status_label": _STATUS_RU.get(status, status), "best_score": best.get(a.id),
+        })
     blockers = await _member_blockers(db, batch_id, set(members))
     for uid, m in members.items():
         reason = blockers.get(uid) or (

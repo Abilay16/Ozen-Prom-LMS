@@ -115,9 +115,10 @@ function startTimer(endTime) {
 
 const timerLabel = computed(() => {
   if (!timeLeft.value) return ''
-  const m = Math.floor(timeLeft.value / 60)
-  const s = timeLeft.value % 60
-  return `${m}:${String(s).padStart(2, '0')}`
+  const h = Math.floor(timeLeft.value / 3600)
+  const m = Math.floor((timeLeft.value % 3600) / 60)
+  const s = String(timeLeft.value % 60).padStart(2, '0')
+  return h ? `${h}:${String(m).padStart(2, '0')}:${s}` : `${m}:${s}`
 })
 
 const timerClass = computed(() => {
@@ -143,14 +144,19 @@ onMounted(async () => {
   }
 
   // Ответы переживают перезагрузку страницы (раньше F5 стирал все выбранные ответы).
-  try { answers.value = JSON.parse(sessionStorage.getItem(KEY_ANSWERS) || '{}') } catch { answers.value = {} }
+  // Ответы, сохранённые на сервере (попытку продолжили с другого устройства),
+  // плюс локальный черновик этой вкладки.
+  let local = {}
+  try { local = JSON.parse(sessionStorage.getItem(KEY_ANSWERS) || '{}') } catch {}
+  answers.value = { ...(testData.value?.draft_answers || {}), ...local }
 
   loading.value = false
 
   // Start timer if test has a time limit
   const limitMinutes = testData.value?.time_limit_minutes
   if (limitMinutes > 0) {
-    let endTime = Number(sessionStorage.getItem(KEY_END))
+    // Время окончания знает сервер — оно одно и то же после F5 и на другом устройстве.
+    let endTime = testData.value?.ends_at ? Date.parse(testData.value.ends_at) : Number(sessionStorage.getItem(KEY_END))
     if (!endTime) {
       endTime = Date.now() + limitMinutes * 60 * 1000
       sessionStorage.setItem(KEY_END, String(endTime))
@@ -161,10 +167,18 @@ onMounted(async () => {
   }
 })
 
-onUnmounted(() => clearInterval(timerInterval))
+onUnmounted(() => { clearInterval(timerInterval); clearTimeout(draftTimer) })
 
+// Ответы сохраняются на сервере по ходу экзамена: сел телефон или закрыли
+// вкладку — при входе попытка продолжится с теми же ответами.
+let draftTimer = null
 watch(answers, val => {
   try { sessionStorage.setItem(KEY_ANSWERS, JSON.stringify(val)) } catch {}
+  if (submitted.value) return
+  clearTimeout(draftTimer)
+  draftTimer = setTimeout(() => {
+    api.put(`/learner/me/tests/${route.params.attemptId}/draft`, { answers: val }).catch(() => {})
+  }, 1500)
 }, { deep: true })
 
 const total = computed(() => testData.value?.questions?.length || 0)
@@ -197,6 +211,7 @@ async function submitTest(isAutoSubmit = false) {
   if (submitting.value) return
   submitting.value = true
   clearInterval(timerInterval)
+  clearTimeout(draftTimer)
   try {
     const payload = testData.value.questions.map(q => ({
       question_id: q.id,

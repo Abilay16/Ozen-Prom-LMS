@@ -97,8 +97,8 @@
         <div>
           <div class="outcome__title">Попытки исчерпаны</div>
           <div class="outcome__text">
-            Использовано {{ completedAttempts }} из {{ test.max_attempts || '∞' }}<template v-if="bestScore !== null">, лучший результат {{ bestScore }}%</template>.
-            Чтобы получить ещё попытку, обратитесь к администратору учебного центра.
+            Использовано {{ completedAttempts }} из {{ attemptLimit || '∞' }}<template v-if="bestScore !== null">, лучший результат {{ bestScore }}%</template>.
+            Для пересдачи обратитесь к администратору учебного центра.
           </div>
         </div>
       </div>
@@ -128,17 +128,18 @@
         <p v-if="variants.length > 1 && chosenVariant === undefined" class="muted mb-3">Выберите тест, который вам назначили.</p>
 
         <dl v-if="test.id" class="facts">
-          <div v-if="test.question_count"><dt>Вопросов</dt><dd>{{ test.question_count }}</dd></div>
-          <div><dt>Проходной балл</dt><dd>{{ test.pass_score }}%</dd></div>
-          <div><dt>Попытка</dt><dd>{{ completedAttempts + 1 }} из {{ test.max_attempts > 0 ? test.max_attempts : '∞' }}</dd></div>
+          <div v-if="examQuestions"><dt>Вопросов</dt><dd>{{ examQuestions }}</dd></div>
+          <div><dt>Зачёт</dt><dd>{{ passNeeded ? `${passNeeded} из ${examQuestions}` : `${test.pass_score}%` }}</dd></div>
+          <div><dt>Попытка</dt><dd>{{ completedAttempts + 1 }} из {{ attemptLimit || '∞' }}</dd></div>
           <div v-if="test.time_limit_minutes > 0"><dt>Время</dt><dd>{{ test.time_limit_minutes }} мин</dd></div>
         </dl>
         <p v-if="test.time_limit_minutes > 0" class="muted mt-3">
-          Таймер запустится сразу после нажатия. Если время выйдет, тест сдастся автоматически с выбранными ответами.
+          Таймер запустится сразу после нажатия. Ответы сохраняются по ходу: если закрыть страницу,
+          тест продолжится с того же места, но время идёт. Когда время выйдет, тест сдастся автоматически.
         </p>
         <button type="button" class="start-btn" :disabled="starting || !test.id" @click="startTest">
           <Loader2 v-if="starting" :size="18" class="animate-spin" />
-          {{ starting ? 'Запускаем…' : (completedAttempts ? 'Пройти тест ещё раз' : 'Начать тест') }}
+          {{ starting ? 'Запускаем…' : openAttempt ? 'Продолжить тест' : (completedAttempts ? 'Пройти тест ещё раз' : 'Начать тест') }}
         </button>
       </template>
 
@@ -146,7 +147,7 @@
         <RouterLink :to="{ path: `/my/practice/${assignment.id}`, query: { test: test.id } }" class="practice-btn">
           <FlaskConical :size="18" :stroke-width="2.1" /> Пробный тест
         </RouterLink>
-        <span class="practice__hint">Без оценки и без траты попыток — чтобы подготовиться.</span>
+        <span class="practice__hint">Все вопросы, без оценки и без ограничения попыток — чтобы подготовиться.</span>
       </div>
     </section>
 
@@ -364,6 +365,20 @@ function fileExtLabel(mat) {
 
 const completedAttempts = computed(() =>
   assignment.value?.attempts?.filter(a => a.status === 'completed').length ?? 0
+)
+const openAttempt = computed(() => assignment.value?.attempts?.some(a => a.status === 'in_progress'))
+// Лимит теста плюс попытки, выданные на пересдачу; 0 — без ограничения.
+const attemptLimit = computed(() =>
+  test.value?.max_attempts > 0 ? test.value.max_attempts + (assignment.value?.extra_attempts || 0) : 0
+)
+// На экзамене — случайная выборка из банка, если она задана.
+const examQuestions = computed(() => {
+  const bank = test.value?.question_count || 0
+  const n = test.value?.exam_question_count || 0
+  return n && n < bank ? n : bank
+})
+const passNeeded = computed(() =>
+  examQuestions.value ? Math.ceil((test.value.pass_score * examQuestions.value) / 100) : 0
 )
 // Тесты курса на выбор: варианты («Добыча», «Транспорт»…) × языки.
 const tests = computed(() => assignment.value?.tests || [])

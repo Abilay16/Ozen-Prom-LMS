@@ -10,30 +10,39 @@ from app.api.deps import CurrentSuperAdmin as CurrentAdmin, CurrentViewerAdmin, 
 from app.models.assignment import UserCourseAssignment, AssignmentStatus
 from app.models.attempt import TestAttempt, AttemptStatus
 from app.models.user import User
-from app.core.exceptions import NotFoundError
+from app.core.exceptions import ConflictError, NotFoundError
 
 router = APIRouter()
 
 
 @router.post("/{assignment_id}/allow-retake", status_code=200)
 async def allow_retake(assignment_id: UUID, db: DB, admin: CurrentAdmin):
-    """Reset a failed assignment so the learner can retake the test."""
+    """Отправить на пересдачу: ещё одна попытка сверх использованных.
+    Прежние попытки остаются в истории (раньше они удалялись)."""
+    from app.models.test import Test
     result = await db.execute(
         select(UserCourseAssignment).where(UserCourseAssignment.id == assignment_id)
     )
     assignment = result.scalar_one_or_none()
     if not assignment:
         raise NotFoundError("Назначение не найдено")
+    if assignment.status == AssignmentStatus.passed:
+        raise ConflictError("Курс уже сдан — пересдача не нужна")
 
-    # Delete all previous attempts so attempt count resets
-    await db.execute(
-        delete(TestAttempt).where(TestAttempt.assignment_id == assignment_id)
-    )
-
+    attempts = (await db.execute(
+        select(TestAttempt).where(TestAttempt.assignment_id == assignment_id)
+    )).scalars().all()
+    if any(a.status == AttemptStatus.in_progress for a in attempts):
+        raise ConflictError("Сотрудник сейчас проходит тест")
+    max_attempts = (await db.execute(
+        select(func.max(Test.max_attempts)).where(Test.course_id == assignment.course_id)
+    )).scalar() or 0
+    if max_attempts > 0:
+        assignment.extra_attempts = max(0, len(attempts) + 1 - max_attempts)
     assignment.status = AssignmentStatus.assigned
     assignment.completed_at = None
     await db.flush()
-    return {"ok": True}
+    return {"ok": True, "attempts_used": len(attempts), "attempts_allowed": len(attempts) + 1}
 
 
 @router.get("/stats")

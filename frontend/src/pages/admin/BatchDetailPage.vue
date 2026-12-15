@@ -188,6 +188,10 @@
               <td class="py-2 pr-3 align-top">
                 <div v-for="c in m.courses" :key="c.name" class="text-xs">
                   {{ c.name }} — <span :class="memberStatusClass[c.status]">{{ c.status_label }}</span>
+                  <span v-if="c.best_score !== null && c.best_score !== undefined" class="text-gray-400 tabular-nums"> · {{ c.best_score }}%</span>
+                  <button v-if="canEdit && c.status === 'failed'" type="button" @click="sendToRetake(m, c)"
+                          :disabled="retakeId === c.assignment_id"
+                          class="ml-1 text-blue-600 hover:underline disabled:opacity-50">на пересдачу</button>
                 </div>
               </td>
               <td v-if="canEdit" class="py-2 align-top text-right whitespace-nowrap">
@@ -525,6 +529,26 @@ async function loadMembers() {
   try { members.value = (await api.get(`/admin/batches/${batchId}/members`)).data } catch {}
 }
 watch(batchStats, loadMembers)
+const retakeId = ref(null)
+async function sendToRetake(m, c) {
+  const ok = await confirm({
+    title: 'Отправить на пересдачу?',
+    message: `${m.full_name} получит ещё одну попытку по курсу «${c.name}». Прежние попытки останутся в истории.`,
+    confirmText: 'Отправить',
+  })
+  if (!ok) return
+  retakeId.value = c.assignment_id
+  try {
+    await api.post(`/admin/progress/${c.assignment_id}/allow-retake`)
+    toast.success(`${m.full_name}: пересдача по «${c.name}» открыта`)
+    await refreshBatch()
+    await loadMembers()
+  } catch (e) {
+    toast.error(apiErrorMessage(e))
+  } finally {
+    retakeId.value = null
+  }
+}
 async function removeMember(m) {
   const started = m.courses.some(c => c.status !== 'assigned')
   const ok = await confirm({

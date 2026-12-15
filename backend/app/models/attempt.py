@@ -2,7 +2,7 @@ import uuid
 from datetime import datetime, timezone
 from enum import Enum
 
-from sqlalchemy import ForeignKey, DateTime, Integer, Boolean, Enum as SAEnum
+from sqlalchemy import JSON, ForeignKey, DateTime, Integer, Boolean, Enum as SAEnum
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.core.database import Base
@@ -37,6 +37,10 @@ class TestAttempt(Base):
         DateTime(timezone=True), default=lambda: datetime.now(timezone.utc)
     )
     finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # Вопросы этой попытки в порядке выдачи (str UUID); None — старые попытки, весь тест.
+    question_ids: Mapped[list | None] = mapped_column(JSON)
+    # Ответы, сохранённые во время экзамена: {question_id: option_id}.
+    draft_answers: Mapped[dict | None] = mapped_column(JSON)
 
     user: Mapped["User"] = relationship("User", back_populates="attempts")  # noqa
     assignment: Mapped["UserCourseAssignment"] = relationship("UserCourseAssignment", back_populates="attempts")  # noqa

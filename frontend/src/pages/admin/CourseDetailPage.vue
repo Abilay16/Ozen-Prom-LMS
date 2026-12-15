@@ -165,7 +165,7 @@
               <button class="flex items-center gap-2 text-left flex-1 min-w-0" @click="selectTest(t.id)">
                 <span class="lang-chip">{{ t.language ? t.language.toUpperCase() : '—' }}</span>
                 <span class="truncate">{{ t.language_name || 'Язык не указан' }}</span>
-                <span class="text-xs text-gray-500 tabular-nums">{{ t.question_count }} вопр. · порог {{ t.pass_score }}%</span>
+                <span class="text-xs text-gray-500 tabular-nums">{{ t.question_count }} вопр.<template v-if="t.exam_question_count && t.exam_question_count < t.question_count"> (на экзамене {{ t.exam_question_count }})</template> · порог {{ t.pass_score }}%<template v-if="t.time_limit_minutes"> · {{ t.time_limit_minutes }} мин</template></span>
               </button>
               <div class="flex gap-3 shrink-0 text-xs">
                 <button @click="openSettings(t)" class="text-blue-600 hover:underline">Настройки</button>
@@ -232,7 +232,11 @@
                 <option value="ru">Русский</option>
               </select>
             </div>
-            <div class="grid grid-cols-3 gap-2">
+            <div class="grid grid-cols-2 sm:grid-cols-4 gap-2">
+              <div>
+                <label class="text-sm font-medium text-gray-700">Вопросов</label>
+                <input v-model.number="settingsForm.exam_question_count" type="number" min="0" class="input-field mt-1" />
+              </div>
               <div>
                 <label class="text-sm font-medium text-gray-700">Порог, %</label>
                 <input v-model.number="settingsForm.pass_score" type="number" min="1" max="100" class="input-field mt-1" />
@@ -246,12 +250,16 @@
                 <input v-model.number="settingsForm.time_limit_minutes" type="number" min="0" class="input-field mt-1" />
               </div>
             </div>
-            <p class="text-xs text-gray-500">Попыток 0 — без ограничения, минут 0 — без таймера.</p>
+            <p class="text-xs text-gray-500">
+              Вопросов — сколько случайных вопросов из банка выдать на экзамене (0 — все{{ settingsForm.bank ? `, в банке ${settingsForm.bank}` : '' }});
+              <template v-if="passHint"> для зачёта нужно {{ passHint }}.</template>
+              Попыток 0 — без ограничения, минут 0 — без таймера. Пробный тест всегда по всем вопросам и без ограничений.
+            </p>
             <label class="flex items-center gap-2 text-sm">
               <input type="checkbox" v-model="settingsForm.show_correct_answers" /> Показывать правильные ответы в пробном тесте
             </label>
             <label class="flex items-center gap-2 text-sm">
-              <input type="checkbox" v-model="settingsForm.applyAll" /> Применить порог, попытки и время ко всем тестам курса
+              <input type="checkbox" v-model="settingsForm.applyAll" /> Применить вопросы, порог, попытки и время ко всем тестам курса
             </label>
           </div>
           <template #footer>
@@ -461,16 +469,24 @@ function openSettings(t) {
   settingsForm.value = {
     id: t.id, title: t.title || '', language: t.language, pass_score: t.pass_score,
     max_attempts: t.max_attempts, time_limit_minutes: t.time_limit_minutes,
+    exam_question_count: t.exam_question_count || 0, bank: t.question_count || 0,
     show_correct_answers: t.show_correct_answers, applyAll: false,
   }
   settingsModal.value = true
 }
+
+const passHint = computed(() => {
+  const f = settingsForm.value
+  const n = f.exam_question_count && (!f.bank || f.exam_question_count < f.bank) ? f.exam_question_count : f.bank
+  return n && f.pass_score ? `${Math.ceil((f.pass_score * n) / 100)} из ${n}` : ''
+})
 
 async function saveSettings() {
   const f = settingsForm.value
   const common = {
     pass_score: f.pass_score, max_attempts: f.max_attempts,
     time_limit_minutes: f.time_limit_minutes, show_correct_answers: f.show_correct_answers,
+    exam_question_count: f.exam_question_count || 0,
   }
   try {
     await api.patch(`/admin/tests/${f.id}`, { ...common, title: f.title, language: f.language })

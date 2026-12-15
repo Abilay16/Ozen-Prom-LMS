@@ -26,6 +26,8 @@ class Test(Base):
     pass_score: Mapped[int] = mapped_column(Integer, default=60)       # percentage
     max_attempts: Mapped[int] = mapped_column(Integer, default=3)      # 0 = unlimited
     time_limit_minutes: Mapped[int] = mapped_column(Integer, default=0)  # 0 = no limit
+    # Сколько случайных вопросов из банка выдавать на экзамене; 0 = все.
+    exam_question_count: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
     show_correct_answers: Mapped[bool] = mapped_column(Boolean, default=False)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=lambda: datetime.now(timezone.utc)

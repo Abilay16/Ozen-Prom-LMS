@@ -251,7 +251,7 @@ function resetFilters() {
 
 async function allowRetake(a) {
   const ok = await confirm({
-    message: `Разрешить пересдачу «${a.discipline?.name || a.course?.name}»? Все предыдущие попытки будут сброшены.`,
+    message: `Разрешить пересдачу «${a.discipline?.name || a.course?.name}»? Сотрудник получит ещё одну попытку, прежние останутся в истории.`,
     danger: true,
     confirmText: 'Разрешить',
   })

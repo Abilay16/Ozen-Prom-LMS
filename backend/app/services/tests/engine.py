@@ -26,9 +26,12 @@ class TestEngineService:
     def __init__(self, db: AsyncSession):
         self.db = db
 
-    async def calculate_result(self, attempt: TestAttempt, answers: list[dict]) -> dict:
+    async def calculate_result(self, attempt: TestAttempt, answers: list[dict],
+                               saved_in_time: bool = False) -> dict:
         """
         answers = [{"question_id": "...", "option_id": "..."}]
+        saved_in_time — ответы, сохранённые сервером до окончания времени
+        (закрытие брошенной попытки): срок для них уже проверен.
         """
         # Load test with questions
         from app.models.test import Test, TestQuestion
@@ -43,16 +46,20 @@ class TestEngineService:
         options_by_question: dict[UUID, dict[UUID, bool]] = {
             q.id: {o.id: bool(o.is_correct) for o in q.options} for q in test.questions
         }
+        # Экзамен из случайной выборки — считаем только выпавшие вопросы.
+        if attempt.question_ids:
+            served = {_as_uuid(x) for x in attempt.question_ids}
+            options_by_question = {k: v for k, v in options_by_question.items() if k in served}
 
         correct_count = 0
-        total = len(test.questions)
+        total = len(options_by_question)
 
         # Просрочка: таймер на клиенте автосдаёт тест, поэтому даём запас на
         # сеть и медленный телефон; всё, что сильно позже лимита, — подмена.
         overdue = False
         if test.time_limit_minutes and attempt.started_at:
             deadline = attempt.started_at + timedelta(minutes=test.time_limit_minutes) + LATE_SUBMIT_GRACE
-            overdue = datetime.now(timezone.utc) > deadline
+            overdue = not saved_in_time and datetime.now(timezone.utc) > deadline
 
         # Один ответ на вопрос: учитываем только первый ответ на каждый вопрос
         # этого теста, вариант должен принадлежать именно этому вопросу.
@@ -80,7 +87,8 @@ class TestEngineService:
                 correct_count += 1
 
         score_percent = round((correct_count / total) * 100) if total > 0 else 0
-        passed = score_percent >= test.pass_score
+        # Без округления: «зачёт 64 из 80» — это ровно 80%, а 63 (78,75%) — нет.
+        passed = total > 0 and correct_count * 100 >= test.pass_score * total
 
         attempt.score = correct_count
         attempt.max_score = total
@@ -108,7 +116,7 @@ class TestEngineService:
                 )
             )
             completed_count = count_result.scalar()
-            if test.max_attempts > 0 and completed_count >= test.max_attempts:
+            if test.max_attempts > 0 and completed_count >= test.max_attempts + (assignment.extra_attempts or 0):
                 assignment.status = AssignmentStatus.failed
 
         await self.db.flush()
