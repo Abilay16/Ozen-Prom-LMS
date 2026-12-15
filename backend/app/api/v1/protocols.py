@@ -128,8 +128,6 @@ class ProtocolCreate(BaseModel):
     exam_date: date
     order_number: Optional[str] = None
     order_date: Optional[date] = None
-    cert_signer_name: Optional[str] = None
-    cert_signer_title: Optional[str] = None
     legal_basis: Optional[str] = None
     regulatory_docs: Optional[str] = None
     check_type: Optional[CheckType] = None
@@ -148,8 +146,6 @@ class ProtocolUpdate(BaseModel):
     exam_date: Optional[date] = None
     order_number: Optional[str] = None
     order_date: Optional[date] = None
-    cert_signer_name: Optional[str] = None
-    cert_signer_title: Optional[str] = None
     legal_basis: Optional[str] = None
     regulatory_docs: Optional[str] = None
     check_type: Optional[CheckType] = None
@@ -189,8 +185,6 @@ class ProtocolOut(BaseModel):
     exam_date: date
     order_number: Optional[str]
     order_date: Optional[date]
-    cert_signer_name: Optional[str] = None
-    cert_signer_title: Optional[str] = None
     legal_basis: Optional[str]
     regulatory_docs: Optional[str]
     check_type: Optional[CheckType] = None
@@ -380,38 +374,6 @@ async def list_commission_candidates(db: DB, admin: CurrentAdmin):
     ]
 
 
-async def _default_cert_signer(db, protocol: Protocol) -> tuple[str | None, str | None]:
-    """Подписант из последнего протокола этого вида, иначе из настроек установки."""
-    from app.core.config import settings
-    row = (await db.execute(
-        select(Protocol.cert_signer_name, Protocol.cert_signer_title)
-        .where(Protocol.cert_signer_name.is_not(None), Protocol.training_type_id == protocol.training_type_id)
-        .order_by(Protocol.created_at.desc()).limit(1)
-    )).first()
-    if row:
-        return row[0], row[1]
-    if settings.CERT_SIGNER_NAME:
-        return settings.CERT_SIGNER_NAME, settings.CERT_SIGNER_TITLE or None
-    return None, None
-
-
-@router.get("/signer-suggestions")
-async def signer_suggestions(db: DB, admin: CurrentAdmin):
-    """Кто уже подписывал удостоверения — подсказки при выборе подписанта."""
-    from app.core.config import settings
-    rows = (await db.execute(
-        select(Protocol.cert_signer_name, Protocol.cert_signer_title)
-        .where(Protocol.cert_signer_name.is_not(None), Protocol.cert_signer_name != "")
-        .group_by(Protocol.cert_signer_name, Protocol.cert_signer_title)
-        .order_by(func.max(Protocol.created_at).desc())
-        .limit(15)
-    )).all()
-    out = [{"name": n, "title": t} for n, t in rows]
-    if settings.CERT_SIGNER_NAME and not any(o["name"] == settings.CERT_SIGNER_NAME for o in out):
-        out.append({"name": settings.CERT_SIGNER_NAME, "title": settings.CERT_SIGNER_TITLE})
-    return out
-
-
 @router.get("/order-suggestions")
 async def order_suggestions(db: DB, admin: CurrentAdmin, training_type_id: Optional[UUID] = None):
     """Приказы из прошлых протоколов — подсказки при вводе: приказ меняется,
@@ -438,8 +400,6 @@ async def create_protocol(data: ProtocolCreate, db: DB, admin: CurrentSuperAdmin
         exam_date=data.exam_date,
         order_number=data.order_number,
         order_date=data.order_date,
-        cert_signer_name=(data.cert_signer_name or "").strip() or None,
-        cert_signer_title=(data.cert_signer_title or "").strip() or None,
         legal_basis=data.legal_basis,
         regulatory_docs=data.regulatory_docs,
         check_type=data.check_type,
@@ -449,8 +409,6 @@ async def create_protocol(data: ProtocolCreate, db: DB, admin: CurrentSuperAdmin
         created_by_id=admin.id,
     )
     await _apply_discipline(db, protocol)
-    if not protocol.cert_signer_name:
-        protocol.cert_signer_name, protocol.cert_signer_title = await _default_cert_signer(db, protocol)
     db.add(protocol)
     await db.flush()  # get protocol.id
 

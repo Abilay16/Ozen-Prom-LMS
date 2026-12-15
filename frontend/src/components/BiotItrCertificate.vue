@@ -11,9 +11,10 @@
       <!-- Реквизиты организации — из настроек установки -->
       <div class="org org--kz"><div v-for="(l, i) in orgKz" :key="i">{{ l }}</div></div>
       <div class="org org--ru"><div v-for="(l, i) in orgRu" :key="i">{{ l }}</div></div>
-      <!-- Подписант — выбранный в протоколе (руководитель или замещающий) -->
-      <div class="signer-title">{{ protocol?.cert_signer_title || appConfig.cert_signer_title }}</div>
-      <div class="signer-name">{{ protocol?.cert_signer_name || appConfig.cert_signer_name }}</div>
+      <!-- Рядом с ЭЦП председателя. Подписант из настроек установки (ozenlms.kz),
+           а если он не задан (корп. установка) — сам председатель комиссии. -->
+      <div class="signer-title">{{ signerTitle }}</div>
+      <div class="signer-name">{{ signerName }}</div>
       <div class="city">қала / город {{ appConfig.org_city }}</div>
 
       <!-- ФИО -->
@@ -91,6 +92,14 @@ const props = defineProps({
 // Лист в pt; на экране 1pt = 4/3 px.
 const PAGE_W_PX = 842.25 * 4 / 3
 const PAGE_RATIO = 595.5 / 842.25
+
+const protocolChair = computed(() =>
+  props.protocol?.commission_members?.find(m => m.role === 'chair') || null
+)
+const signerName = computed(() => appConfig.cert_signer_name || protocolChair.value?.full_name || '')
+const signerTitle = computed(() =>
+  appConfig.cert_signer_name ? appConfig.cert_signer_title : 'Комиссия төрағасы / Председатель комиссии'
+)
 
 const chairSignature = computed(() =>
   props.protocol?.commission_members?.find(m => m.role === 'chair' && m.signer_cert_serial) || null

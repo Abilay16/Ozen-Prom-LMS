@@ -52,10 +52,6 @@ class Protocol(Base):
     exam_date: Mapped[date] = mapped_column(Date, nullable=False)
     order_number: Mapped[str | None] = mapped_column(String(100))
     order_date: Mapped[date | None] = mapped_column(Date)
-    # Кто подписывает удостоверения по этому протоколу (руководитель или
-    # замещающий его) — снимок на момент протокола.
-    cert_signer_name: Mapped[str | None] = mapped_column(String(255))
-    cert_signer_title: Mapped[str | None] = mapped_column(String(255))
     legal_basis: Mapped[str | None] = mapped_column(Text)
     regulatory_docs: Mapped[str | None] = mapped_column(Text)  # \n-separated list
     check_type: Mapped[Optional["CheckType"]] = mapped_column(

@@ -73,21 +73,6 @@
               <label class="block text-xs text-gray-500 mb-1">Дата приказа</label>
               <input v-model="form.order_date" type="date" :disabled="!isDraft" class="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm disabled:bg-gray-50" />
             </div>
-            <div>
-              <label class="block text-xs text-gray-500 mb-1">Удостоверения подписывает</label>
-              <input v-model="form.cert_signer_name" type="text" :disabled="!isDraft" list="pd-signer-hints" autocomplete="off" @change="onSignerPicked"
-                     class="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm disabled:bg-gray-50"
-                     :placeholder="isNew ? 'как в прошлом протоколе' : 'ФИО, напр. Аяпбергенов А.А.'" />
-              <datalist id="pd-signer-hints">
-                <option v-for="o in signerHints" :key="`${o.name}|${o.title}`" :value="o.name">{{ o.title || '' }}</option>
-              </datalist>
-            </div>
-            <div>
-              <label class="block text-xs text-gray-500 mb-1">Должность подписывающего</label>
-              <input v-model="form.cert_signer_title" type="text" :disabled="!isDraft"
-                     class="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm disabled:bg-gray-50"
-                     placeholder="Руководитель учебного центра / и.о. …" />
-            </div>
             <div v-if="selectedTrainingType?.code !== 'biot'" class="sm:col-span-2">
               <label class="block text-xs text-gray-500 mb-1">Основание (ст. закона)</label>
               <input v-model="form.legal_basis" type="text" :disabled="!isDraft" class="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm disabled:bg-gray-50" placeholder='Напр. "на основании ст 79 РК «О Гражданской защите»"' />
@@ -431,8 +416,6 @@ const form = ref({
   exam_date: '',
   order_number: '',
   order_date: '',
-  cert_signer_name: '',
-  cert_signer_title: '',
   legal_basis: '',
   regulatory_docs: '',
   check_type: '',
@@ -460,14 +443,6 @@ async function loadOrderHints() {
   } catch { orderHints.value = [] }
 }
 watch(() => form.value.training_type_id, loadOrderHints)
-// Подписант удостоверений: директор, в его отсутствие — заместитель и т.д.
-// Выбрали из подсказок ФИО — подставляем и должность.
-const signerHints = ref([])
-api.get('/admin/protocols/signer-suggestions').then(r => { signerHints.value = r.data }).catch(() => {})
-function onSignerPicked() {
-  const hit = signerHints.value.find(o => o.name === form.value.cert_signer_name)
-  if (hit?.title) form.value.cert_signer_title = hit.title
-}
 watch(() => form.value.order_number, n => {
   // У сохранённого протокола дату не трогаем, если она уже указана.
   if (!isDraft.value || (!isNew.value && form.value.order_date)) return
@@ -585,8 +560,6 @@ async function loadProtocol() {
     exam_date: res.data.exam_date,
     order_number: res.data.order_number ?? '',
     order_date: res.data.order_date ?? '',
-    cert_signer_name: res.data.cert_signer_name ?? '',
-    cert_signer_title: res.data.cert_signer_title ?? '',
     legal_basis: res.data.legal_basis ?? '',
     regulatory_docs: res.data.regulatory_docs ?? '',
     check_type: res.data.check_type ?? '',
