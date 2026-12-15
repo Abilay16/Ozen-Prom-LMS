@@ -728,7 +728,9 @@ async def list_batch_members(batch_id: UUID, db: DB, admin: CurrentAdmin):
         status = a.status.value if hasattr(a.status, "value") else str(a.status)
         m["courses"].append({
             "assignment_id": str(a.id), "name": course_name, "status": status,
-            "status_label": _STATUS_RU.get(status, status), "best_score": best.get(a.id),
+            "status_label": "на пересдаче" if status == "assigned" and best.get(a.id) is not None
+                            else _STATUS_RU.get(status, status),
+            "best_score": best.get(a.id),
         })
     blockers = await _member_blockers(db, batch_id, set(members))
     for uid, m in members.items():

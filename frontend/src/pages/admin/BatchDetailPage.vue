@@ -189,7 +189,7 @@
                 <div v-for="c in m.courses" :key="c.name" class="text-xs">
                   {{ c.name }} — <span :class="memberStatusClass[c.status]">{{ c.status_label }}</span>
                   <span v-if="c.best_score !== null && c.best_score !== undefined" class="text-gray-400 tabular-nums"> · {{ c.best_score }}%</span>
-                  <button v-if="canEdit && c.status === 'failed'" type="button" @click="sendToRetake(m, c)"
+                  <button v-if="canEdit && (c.status === 'failed' || (c.status === 'in_progress' && c.best_score != null))" type="button" @click="sendToRetake(m, c)"
                           :disabled="retakeId === c.assignment_id"
                           class="ml-1 text-blue-600 hover:underline disabled:opacity-50">на пересдачу</button>
                 </div>
