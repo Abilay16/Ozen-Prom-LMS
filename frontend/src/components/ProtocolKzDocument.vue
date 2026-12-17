@@ -14,7 +14,9 @@
       </tr>
     </table>
 
-    <p v-if="form.appendix" class="appendix">{{ form.appendix }}</p>
+    <div v-if="form.appendix" class="appendix">
+      <p v-for="(line, i) in form.appendix" :key="i">{{ line }}</p>
+    </div>
 
     <!-- Заголовок -->
     <template v-if="form.kind === 'ptm'">
@@ -52,9 +54,17 @@
       </template>
       <template v-else>
         <p>{{ form.kind === 'biot' ? 'Мына құрамдағы комиссия:' : 'Комиссия құрамы:' }}</p>
-        <p v-if="chair">{{ chairWord }}: <span v-if="chair.position_title">{{ chair.position_title }} – </span>{{ initials(chair.full_name) }}</p>
-        <p v-if="members.length">Комиссия мүшелері:</p>
-        <p v-for="m in members" :key="m.id" class="member"><span v-if="m.position_title">{{ m.position_title }} – </span>{{ initials(m.full_name) }}</p>
+        <template v-if="chair">
+          <!-- ГО: «Төрайымы:» отдельной строкой, ниже «должность: - ФИО» -->
+          <template v-if="form.chairOwnLine">
+            <p>{{ chairWord }}:</p>
+            <p>{{ withPosition(chair, form.chairSep) }}</p>
+          </template>
+          <p v-else>{{ chairWord }}: {{ withPosition(chair, form.chairSep) }}</p>
+        </template>
+        <p v-if="members.length || form.unionRep">Комиссия мүшелері:</p>
+        <p v-for="m in members" :key="m.id" class="member">{{ withPosition(m, form.memberSep) }}</p>
+        <p v-if="form.unionRep" class="member">Кәсіподақ өкілі</p>
       </template>
     </div>
 
@@ -68,10 +78,10 @@
         {{ order.year }} жылғы «{{ order.day }}» {{ order.month }} №{{ p.order_number || '____' }} бұйрыққа сәйкес құрылған
         комиссия {{ orgNameKz }} қызметкерлерінің білімін тестілеу әдісі арқылы келесі Қазақстан Республикасының
         заңдарында және нормативтік құқықтық актілерінде белгіленген өнеркәсіптік қауіпсіздік талаптары бойынша білімі
-        тексерілді: {{ actsText }}:</p>
+        тексерілді: {{ actsText }}.</p>
     </template>
     <template v-else>
-      <p class="basis">{{ order.year }} жылғы "{{ order.day }}" {{ order.month }} № {{ p.order_number || '____' }}
+      <p class="basis">{{ order.year }} жылғы "{{ order.day }}" {{ order.month }} № {{ p.order_number ? kzOrdinal(p.order_number) : '____' }}
         бұйрықтың негiзiнде емтихан қабылдап, мынаны анықтады:</p>
       <p class="basis check">бiлiмiн тексеру түрi <span class="fill">{{ checkTypeKz }}</span></p>
       <p class="caption check-caption">(мерзімді, қайталама)</p>
@@ -99,7 +109,7 @@
     <!-- Подписи -->
     <div class="signatures">
       <div v-for="(m, i) in signers" :key="'s' + m.id" class="sig-row">
-        <span class="sig-label">{{ i === 0 && chair ? `Комиссия ${chairWordGen}` : (i === (chair ? 1 : 0) ? 'Комиссия мүшелерi:' : '') }}</span>
+        <span class="sig-label">{{ i === 0 && chair ? `Комиссия ${chairWordGen}${form.chairSigColon === false ? '' : ':'}` : (i === (chair ? 1 : 0) ? 'Комиссия мүшелерi:' : '') }}</span>
         <span class="sig-place">
           <span v-if="m.signer_cert_serial" class="eds">
             <b>ҚҰЖАТҚА ЭЦҚ-МЕН ҚОЛ ҚОЙЫЛДЫ</b><br>
@@ -112,15 +122,23 @@
         </span>
         <span class="sig-name">{{ initials(m.full_name) }}</span>
       </div>
+      <div v-if="form.unionRep" class="sig-row">
+        <span class="sig-label">{{ members.length ? '' : 'Комиссия мүшелерi:' }}</span>
+        <span class="sig-place"><span class="sig-line"></span></span>
+        <span class="sig-name">Кәсіподақ өкілі</span>
+      </div>
     </div>
 
-    <p class="stamp-place">М.О.&nbsp;&nbsp;&nbsp;&nbsp;«_____»_________________ {{ exam.year }} ж.</p>
+    <!-- Дата под печатью — дата экзамена (у ПТМ — «2026ж. "17" қараша») -->
+    <p v-if="form.kind === 'ptm'" class="stamp-place">М.О.&nbsp;&nbsp;&nbsp;&nbsp;{{ exam.year }}ж.&nbsp;&nbsp;"{{ exam.day }}" {{ exam.month }}</p>
+    <p v-else class="stamp-place">М.О.&nbsp;&nbsp;&nbsp;&nbsp;«{{ exam.day }}» {{ exam.month }} {{ exam.year }} ж.</p>
 
     <!-- Подвал формы -->
     <div class="form-footer">
       <span>{{ form.formCode }}</span>
-      <span>Басылым №2</span>
+      <span>{{ form.edition || 'Басылым №2' }}</span>
       <span>2024ж. бастап қолданыста</span>
+      <span>1 беттің 1 беті</span>
     </div>
   </div>
 </template>
@@ -128,7 +146,7 @@
 <script setup>
 import { computed } from 'vue'
 import { appConfig } from '@/services/appConfig'
-import { CHECK_TYPE_KZ, PTM_REASON, initials, isFemale, kzDate, kzForm } from '@/utils/protocolKz'
+import { CHECK_TYPE_KZ, PTM_REASON, initials, isFemale, kzDate, kzForm, kzOrdinal } from '@/utils/protocolKz'
 
 const props = defineProps({ p: { type: Object, required: true } })
 
@@ -150,6 +168,11 @@ const members = computed(() => props.p.commission_members.filter(m => m.role !==
 const signers = computed(() => (chair.value ? [chair.value] : []).concat(members.value))
 const chairWord = computed(() => (chair.value && isFemale(chair.value.full_name) ? 'Төрайымы' : 'Төраға'))
 const chairWordGen = computed(() => (chair.value && isFemale(chair.value.full_name) ? 'төрайымы' : 'төрағасы'))
+
+/** «должность{sep}Фамилия И.О.» — разделитель по бланку (« - » у БиОТ ИТР, «: » у остальных). */
+function withPosition(m, sep) {
+  return m.position_title ? `${m.position_title}${sep}${initials(m.full_name)}` : initials(m.full_name)
+}
 
 const actsText = computed(() => {
   const own = (props.p.regulatory_docs || '').split('\n').map(s => s.trim()).filter(Boolean)
@@ -194,7 +217,8 @@ function fmtDateTime(dt) {
 .head-course { text-align: center; }
 .head-center { text-align: center; }
 
-.appendix { margin: 0 0 8pt 52%; font-size: 9pt; }
+.appendix { margin: 0 0 8pt 58%; font-size: 9pt; }
+.appendix p:last-child { text-align: right; }
 
 .title { text-align: center; font-weight: bold; font-size: 12pt; margin-top: 2pt; text-wrap: balance; }
 h1.title { margin-top: 4pt; }
