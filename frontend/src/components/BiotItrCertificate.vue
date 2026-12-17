@@ -39,7 +39,7 @@
       </div>
 
       <!-- ЭЦП председателя комиссии -->
-      <div v-if="chairSignature" class="stamp">
+      <div v-if="chairSignature" class="stamp" :class="{ 'stamp--chair': !appConfig.cert_signer_name }">
         <SignatureStamp
           compact
           :serial="chairSignature.signer_cert_serial"
@@ -78,6 +78,7 @@ import { ref, computed, onMounted, onBeforeUnmount } from 'vue'
 import SignatureStamp from '@/components/SignatureStamp.vue'
 import { appConfig } from '@/services/appConfig'
 import bgUrl from '@/assets/certificates/biot-itr-bg.jpg'
+import { initials } from '@/utils/protocolKz'
 
 const lines = s => (s || '').split(/\||\n/).map(l => l.trim()).filter(Boolean)
 const orgKz = computed(() => lines(appConfig.org_full_name_kz))
@@ -96,7 +97,7 @@ const PAGE_RATIO = 595.5 / 842.25
 const protocolChair = computed(() =>
   props.protocol?.commission_members?.find(m => m.role === 'chair') || null
 )
-const signerName = computed(() => appConfig.cert_signer_name || protocolChair.value?.full_name || '')
+const signerName = computed(() => appConfig.cert_signer_name || initials(protocolChair.value?.full_name))
 const signerTitle = computed(() =>
   appConfig.cert_signer_name ? appConfig.cert_signer_title : 'Комиссия төрағасы / Председатель комиссии'
 )
@@ -280,6 +281,9 @@ onBeforeUnmount(() => {
   transform: scale(0.85);
   transform-origin: top left;
 }
+/* Подпись «Комиссия төрағасы / Председатель комиссии» длиннее — штамп левее,
+   между ней и инициалами председателя. */
+.stamp--chair { left: 418pt; }
 .stamp :deep(.signature-stamp) {
   background: rgba(255, 255, 255, 0.75);
 }
