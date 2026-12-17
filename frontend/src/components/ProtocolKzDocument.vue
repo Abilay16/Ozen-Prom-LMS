@@ -155,7 +155,9 @@ const logo = computed(() => appConfig.org_doc_logo_url || appConfig.org_logo_url
 const tcKz = computed(() => appConfig.org_training_center_kz || appConfig.org_training_center)
 const orgNameKz = computed(() => appConfig.org_name_kz || appConfig.org_name)
 const orgTc = computed(() => `${orgNameKz.value} ${tcKz.value}`.trim())
-const orgFullKz = computed(() => (appConfig.org_full_name_kz || '').replace(/\|/g, ' '))
+// В бланке ПромБез — с заглавных: «Өзенмұнайгаз» Акционерлік Қоғамы (в удостоверении — строчными).
+const orgFullKz = computed(() => (appConfig.org_full_name_kz || '').replace(/\|/g, ' ')
+  .replace(/(^|\s)(\p{Ll})/gu, (_, sp, ch) => sp + ch.toLocaleUpperCase('kk')))
 
 const exam = computed(() => kzDate(props.p.exam_date))
 const order = computed(() => kzDate(props.p.order_date))

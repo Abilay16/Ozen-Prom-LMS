@@ -162,7 +162,7 @@
             <li v-for="t in g.tests" :key="t.id"
                 class="flex items-center justify-between gap-2 p-2 rounded border text-sm"
                 :class="selected?.id === t.id ? 'border-blue-300 bg-blue-50' : 'border-gray-100 bg-gray-50'">
-              <button class="flex items-center gap-2 text-left flex-1 min-w-0" @click="selectTest(t.id)">
+              <button class="flex items-center gap-2 text-left flex-1 min-w-0" @click="toggleTest(t.id)" :title="selected?.id === t.id ? 'Скрыть вопросы' : 'Показать вопросы'">
                 <span class="lang-chip">{{ t.language ? t.language.toUpperCase() : '—' }}</span>
                 <span class="truncate">{{ t.language_name || 'Язык не указан' }}</span>
                 <span class="text-xs text-gray-500 tabular-nums">{{ t.question_count }} вопр.<template v-if="t.exam_question_count && t.exam_question_count < t.question_count"> (на экзамене {{ t.exam_question_count }})</template> · порог {{ t.pass_score }}%<template v-if="t.time_limit_minutes"> · {{ t.time_limit_minutes }} мин</template></span>
@@ -403,6 +403,12 @@ async function loadTests() {
 async function selectTest(id) {
   const { data } = await api.get(`/admin/tests/${id}`)
   selected.value = data
+}
+
+// Повторный клик по открытому тесту прячет его вопросы.
+function toggleTest(id) {
+  if (selected.value?.id === id) selected.value = null
+  else selectTest(id)
 }
 
 async function reloadSelected() {

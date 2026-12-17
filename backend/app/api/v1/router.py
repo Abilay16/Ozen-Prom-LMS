@@ -1,4 +1,7 @@
 from fastapi import APIRouter
+from sqlalchemy import select
+
+from app.api.deps import DB
 
 from app.api.v1 import auth, users, organizations, batches, courses, materials, tests, rules, progress, exports, disciplines, positions, training_types, protocols, certificates, admin_users, user_documents, medical_exams
 
@@ -6,10 +9,19 @@ api_router = APIRouter()
 
 
 @api_router.get("/public/config", tags=["Public"])
-async def public_config():
-    """Брендинг и включённые функции этой установки — без авторизации."""
+async def public_config(db: DB):
+    """Брендинг и включённые функции этой установки — без авторизации.
+    training_types — включённые виды обучения (для списка курсов на странице входа)."""
     from app.core.config import settings
-    return settings.public_config()
+    from app.models.training_type import TrainingType
+    order = ["biot", "ptm", "prombez", "go", "elektro"]
+    rows = (await db.execute(
+        select(TrainingType.code, TrainingType.name_ru, TrainingType.name_short)
+        .where(TrainingType.is_active.is_(True))
+    )).all()
+    rows.sort(key=lambda r: (order.index(r.code) if r.code in order else len(order), r.code))
+    types = [{"code": r.code, "name": r.name_ru, "short": r.name_short} for r in rows]
+    return {**settings.public_config(), "training_types": types}
 
 
 api_router.include_router(auth.router, prefix="/auth", tags=["Auth"])

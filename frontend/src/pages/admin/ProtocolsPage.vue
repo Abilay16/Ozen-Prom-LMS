@@ -16,7 +16,7 @@
       <input v-model="search" @input="debouncedLoad" type="text" placeholder="Поиск по № протокола, организации..." class="border border-gray-300 rounded-lg px-3 py-2 text-sm w-64" />
       <select v-model="filters.training_type_id" @change="list.reload()" class="border border-gray-300 rounded-lg px-3 py-2 text-sm">
         <option value="">Все типы</option>
-        <option v-for="tt in trainingTypes" :key="tt.id" :value="tt.id">{{ tt.name_short }}</option>
+        <option v-for="tt in trainingTypes.filter(t => t.is_active)" :key="tt.id" :value="tt.id">{{ tt.name_short }}</option>
       </select>
       <select v-model="filters.status" @change="list.reload()" class="border border-gray-300 rounded-lg px-3 py-2 text-sm">
         <option value="">Все статусы</option>

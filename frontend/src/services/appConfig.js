@@ -33,6 +33,8 @@ export const appConfig = reactive({
   org_doc_logo_url: '',
   // Корпоративная установка: сотрудники ӨМГ из ASBR
   asbr_enabled: false,
+  // Включённые виды обучения [{ code, name, short }] — для страницы входа
+  training_types: [],
 })
 
 export async function loadAppConfig() {

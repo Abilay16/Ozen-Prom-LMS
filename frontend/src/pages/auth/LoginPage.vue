@@ -27,9 +27,9 @@
             <span class="fact-dot"></span>
             Проверка допусков работника по одному QR-коду
           </li>
-          <li>
+          <li v-if="courseLine">
             <span class="fact-dot"></span>
-            БиОТ · ПТМ · Промышленная безопасность
+            {{ courseLine }}
           </li>
         </ul>
       </div>
@@ -100,10 +100,16 @@
 
 <script setup>
 import '@fontsource-variable/manrope/wght.css'
-import { ref } from 'vue'
+import { ref, computed } from 'vue'
 import { RouterLink } from 'vue-router'
 import { useAuthStore } from '@/stores/auth'
 import { appConfig } from '@/services/appConfig'
+
+// Включённые виды обучения: «БиОТ · ПТМ · Промышленная безопасность · Гражданская оборона».
+// Привычные аббревиатуры — коротко, остальное — полным названием.
+const courseLine = computed(() => (appConfig.training_types || [])
+  .map(t => (['biot', 'ptm'].includes(t.code) ? t.short : t.name))
+  .join(' · '))
 
 const auth = useAuthStore()
 

@@ -52,6 +52,19 @@ async def test_public_config_has_branding(http):
     assert data["org_short_name"] == settings.ORG_SHORT_NAME
     assert "practice_tests_enabled" in data
     assert "SECRET" not in str(data)
+    assert isinstance(data["training_types"], list)
+
+
+async def test_public_config_lists_only_active_training_types(http, db):
+    from app.models.training_type import TrainingType
+    db.add_all([
+        TrainingType(code="go", name_ru="Гражданская оборона", name_short="ГО", is_active=True),
+        TrainingType(code="elektro", name_ru="Электробезопасность", name_short="ЭлБез", is_active=False),
+        TrainingType(code="biot", name_ru="Безопасность и охрана труда", name_short="БиОТ", is_active=True),
+    ])
+    await db.commit()
+    data = (await http.get("/api/v1/public/config")).json()
+    assert [t["code"] for t in data["training_types"]] == ["biot", "go"]
 
 
 async def test_practice_disabled_by_default(http, db, monkeypatch):
