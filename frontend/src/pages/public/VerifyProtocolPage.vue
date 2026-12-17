@@ -17,12 +17,16 @@
          full participant list is never exposed on this public, unauthenticated
          page, since anyone who scans one worker's QR would otherwise see every
          other worker's name and exam result from the same protocol). -->
-    <div class="protocol-doc">
+    <div class="protocol-doc" :class="{ 'protocol-doc--kz': isKzCorp }">
+
+      <!-- Казахские бланки корпоративного учебного центра — тот же бланк,
+           что и в админской печати, только со строкой этого работника. -->
+      <ProtocolKzDocument v-if="isKzCorp" :p="kzProtocol" />
 
       <!-- ════════════════════════════════════════════════ -->
       <!-- ПромБез protocol template                        -->
       <!-- ════════════════════════════════════════════════ -->
-      <template v-if="isPromBez">
+      <template v-else-if="isPromBez">
 
         <div class="text-center mb-4">
           <div class="font-bold text-base uppercase">
@@ -340,6 +344,8 @@ import { ref, computed, onMounted } from 'vue'
 import { useRoute } from 'vue-router'
 import api from '@/services/api'
 import { promActs } from '@/utils/promActs'
+import { appConfig } from '@/services/appConfig'
+import ProtocolKzDocument from '@/components/ProtocolKzDocument.vue'
 
 const route = useRoute()
 const p = ref(null)
@@ -389,6 +395,14 @@ const SUBTITLE_MAP = {
 const protocolSubtitle = computed(() => p.value?.course_variant === 'gpm'
   ? 'по промышленной безопасности при эксплуатации грузоподъёмных механизмов'
   : SUBTITLE_MAP[p.value?.training_type_code] || '')
+
+const isKzCorp = computed(() => appConfig.protocol_style === 'kz_corp')
+// Бланк ждёт форму админского протокола: вид обучения объектом и список участников.
+const kzProtocol = computed(() => p.value && {
+  ...p.value,
+  training_type: { code: p.value.training_type_code },
+  participants: p.value.participant ? [p.value.participant] : [],
+})
 
 const isPromBez = computed(() => p.value?.training_type_code === 'prombez')
 const isPtm = computed(() => p.value?.training_type_code === 'ptm')
@@ -480,6 +494,7 @@ function doPrint() {
     padding: 20mm 20mm;
     max-width: 100%;
   }
+  .protocol-doc--kz { padding: 12mm 12mm 12mm 18mm; }
 
   @page {
     size: A4 portrait;

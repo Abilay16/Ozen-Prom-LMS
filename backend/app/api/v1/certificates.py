@@ -448,6 +448,8 @@ async def verify_certificate_protocol(cert_id: UUID, db: DB):
         "organization_name": proto.organization.name if proto.organization else (proto.batch.name if proto.batch else None),
         "training_type_code": cert.training_type.code if cert.training_type else None,
         "course_variant": proto.course_variant,
+        "staff_category": proto.staff_category,
+        "validity_years_override": proto.validity_years_override,
         "commission_members": [
             {
                 "id": m.id,
@@ -463,6 +465,7 @@ async def verify_certificate_protocol(cert_id: UUID, db: DB):
             for m in sorted(proto.commission_members, key=lambda x: x.sort_order)
         ],
         "participant": {
+            "id": participant_row.id,
             "full_name": participant_row.full_name,
             "organization_name": participant_row.organization_name,
             "position": participant_row.position,

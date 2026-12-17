@@ -84,7 +84,12 @@ async def test_gpm_protocol_and_certificate(http, db):
 
     public = (await http.get(f"/api/v1/verify/{mine[0]['id']}")).json()
     assert public["course_name"] == "ГПМ (Грузоподъемные механизмы)"
-    assert (await http.get(f"/api/v1/verify/{mine[0]['id']}/protocol")).json()["course_variant"] == "gpm"
+    pub_proto = (await http.get(f"/api/v1/verify/{mine[0]['id']}/protocol")).json()
+    assert pub_proto["course_variant"] == "gpm"
+    # Казахский бланк на публичной странице выбирается по категории и сроку.
+    assert {"staff_category", "validity_years_override"} <= pub_proto.keys()
+    assert pub_proto["participant"]["full_name"] == "Айтуаров Кайрат Жаншаевич"
+    assert pub_proto["participant"]["id"]
 
 
 async def test_plain_prombez_protocol_has_no_variant(http, db):
